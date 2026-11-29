@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useOffice, type CameraPreset } from '../store/useOffice';
+import { VRMode } from './VRMode';
 import { SHOTS } from '../scene/shots';
 
 const PRESET_LABEL: Record<CameraPreset, string> = { overview: 'Genel bakış', workspace: 'Çalışma alanı', meeting: 'Toplantı odası', manager: 'Müdür odası', lounge: 'Dinlenme', kitchen: 'Mutfak', security: 'Siber güvenlik' };
@@ -58,6 +59,13 @@ function Settings() {
               <span>Yanıtları sesli oku</span>
               <input type="checkbox" checked={s.voiceOn} onChange={(e) => s.setVoice(e.target.checked)} />
             </label>
+            <div className="mt-2 mb-1 text-[11px] font-semibold uppercase tracking-wider text-muted">Tema</div>
+            <select value={s.theme} onChange={(e) => s.setTheme(e.target.value as any)} className="w-full rounded-lg border border-line bg-black/30 px-2 py-1.5 outline-none">
+              <option value="default">Varsayılan</option>
+              <option value="modern">Modern</option>
+              <option value="minimal">Minimal</option>
+              <option value="cyber">Cyber</option>
+            </select>
           </motion.div>
         )}
       </AnimatePresence>
@@ -139,6 +147,7 @@ export function TopBar() {
 
       <div className="ml-auto flex items-center gap-2">
         {s.mode === 'overview' && <Shots />}
+        <VRMode />
         <Settings />
       </div>
     </header>

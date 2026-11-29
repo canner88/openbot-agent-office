@@ -1,5 +1,5 @@
 // Walks each agent to wherever the data source wants it, and animates the right pose.
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame, type ThreeEvent } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
 import * as THREE from 'three';
@@ -54,6 +54,10 @@ function AgentFigure({ id }: { id: AgentId }) {
   const pose = useRef<Pose>({ mode: 'sit', talking: false });
   const path = useRef<P[]>([]);
   const target = useRef<{ spot: Spot; seated: boolean }>(spotFor(agent));
+  const [dragging, setDragging] = useState(false);
+  const dragOffset = useRef({ x: 0, z: 0 });
+  const idleTimer = useRef(0);
+  const idleTarget = useRef<{ x: number; z: number } | null>(null);
 
   const { spot, seated } = spotFor(agent);
   const key = `${spot.x},${spot.z},${spot.rot}`;
@@ -76,6 +80,32 @@ function AgentFigure({ id }: { id: AgentId }) {
     const dt = Math.min(dtRaw, 0.05);
     const b = agentBodies[id];
     const st = useOffice.getState();
+
+    // Idle wandering: when agent is idle and not engaged, occasionally walk around
+    const isIdle = agent.status === 'idle' || agent.status === 'completed';
+    if (isIdle && !dragging && st.mode === 'overview') {
+      idleTimer.current += dt;
+      if (idleTimer.current > 8 + Math.random() * 12 && !idleTarget.current) {
+        idleTimer.current = 0;
+        // Pick a random spot near the desk
+        const desk = deskSeat(id);
+        const angle = Math.random() * Math.PI * 2;
+        const dist = 1 + Math.random() * 3;
+        idleTarget.current = { x: desk.x + Math.cos(angle) * dist, z: desk.z + Math.sin(angle) * dist };
+        path.current = findPath(b, { x: idleTarget.current.x, z: idleTarget.current.z });
+      }
+      if (idleTarget.current && path.current.length === 0) {
+        // Reached target, wait then pick new one
+        idleTimer.current += dt;
+        if (idleTimer.current > 3) {
+          idleTimer.current = 0;
+          idleTarget.current = null;
+        }
+      }
+    } else {
+      idleTimer.current = 0;
+      idleTarget.current = null;
+    }
 
     // Someone came to talk: stop, turn to them, and stay until the conversation ends.
     const near = st.mode === 'life' && Math.hypot(player.x - b.x, player.z - b.z) < 2.2;
@@ -115,16 +145,61 @@ function AgentFigure({ id }: { id: AgentId }) {
 
   const isError = agent.status === 'error';
   const ring = useMemo(() => new THREE.MeshBasicMaterial({ color: isError ? '#ef4444' : agent.color, transparent: true, opacity: 0.85, toneMapped: false }), [agent.color, isError]);
-  const click = (e: ThreeEvent<MouseEvent>) => { e.stopPropagation(); select(id); };
+  const click = (e: ThreeEvent<MouseEvent>) => { e.stopPropagation(); if (!dragging) select(id); };
+
+  const onPointerDown = (e: ThreeEvent<PointerEvent>) => {
+    e.stopPropagation();
+    setDragging(true);
+    const b = agentBodies[id];
+    dragOffset.current = { x: b.x - e.point.x, z: b.z - e.point.z };
+    (e.target as any).setPointerCapture?.(e.pointerId);
+  };
+
+  const onPointerMove = (e: ThreeEvent<PointerEvent>) => {
+    if (!dragging) return;
+    e.stopPropagation();
+    const b = agentBodies[id];
+    b.x = e.point.x + dragOffset.current.x;
+    b.z = e.point.z + dragOffset.current.z;
+    group.current.position.set(b.x, 0.5, b.z); // lift up while dragging
+  };
+
+  const onPointerUp = (e: ThreeEvent<PointerEvent>) => {
+    if (!dragging) return;
+    e.stopPropagation();
+    setDragging(false);
+    const b = agentBodies[id];
+    // Find nearest agent to assign task
+    let nearestId: string | null = null;
+    let minDist = 2.0;
+    for (const otherId of AGENT_IDS) {
+      if (otherId === id) continue;
+      const other = agentBodies[otherId];
+      if (!other || other.x > 1e3) continue;
+      const d = Math.hypot(b.x - other.x, b.z - other.z);
+      if (d < minDist) { minDist = d; nearestId = otherId; }
+    }
+    if (nearestId) {
+      const taskTitle = prompt('Görev başlığı (boş bırak = atama yok):');
+      if (taskTitle && taskTitle.trim()) {
+        useOffice.getState().assignTask(nearestId as AgentId, `${agent.name} → ${taskTitle.trim()}`);
+      }
+    }
+    // Reset position to desk
+    const s = spotFor(agent);
+    b.x = s.spot.x;
+    b.z = s.spot.z;
+    group.current.position.set(b.x, 0, b.z);
+  };
 
   return (
-    <group ref={group} onClick={click} onPointerOver={() => (document.body.style.cursor = 'pointer')} onPointerOut={() => (document.body.style.cursor = '')}>
+    <group ref={group} onClick={click} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerOver={() => (document.body.style.cursor = dragging ? 'grabbing' : 'grab')} onPointerOut={() => (document.body.style.cursor = '')}>
       <SyntyAvatar model={MODELS[id]} pose={pose} wear={id === 'developer' ? ['Nametag', 'Headset'] : ['Nametag']} />
       {/* invisible, larger hit box */}
       <mesh position={[0, 0.9, 0]} visible={false}>
         <boxGeometry args={[0.7, 1.8, 0.7]} />
       </mesh>
-      {(selected || isError) && (
+      {(selected || isError || dragging) && (
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, 0]} material={ring}>
           <ringGeometry args={[0.5, 0.62, 48]} />
         </mesh>

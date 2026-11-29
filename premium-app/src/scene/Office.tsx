@@ -518,14 +518,14 @@ function MeetingRoom() {
         <Prop name="Table_Conference_01" position={[t.x, 0, t.z]} />
       </group>
       {[...MEETING_SEATS, ...GUEST_SEATS].map((s, i) => <Prop key={i} name="Chair_06" position={[s.x, 0, s.z]} rot={s.rot} />)}
-      <Prop name="Phone_Conference_01" position={[t.x, 0.75, t.z]} />
-      <Prop name="Laptop_01" position={[t.x - 1.25, 0.75, t.z - 0.55]} />
-      <Prop name="Laptop_02" position={[t.x + 0.1, 0.75, t.z + 0.6]} rot={Math.PI} />
-      <Prop name="Cup_Coffee_Disposable_Closed_01" position={[t.x + 0.6, 0.75, t.z + 0.55]} />
-      <Prop name="Cup_Red_01" position={[t.x - 0.6, 0.75, t.z - 0.5]} />
-      <Prop name="Papers_02" position={[t.x + 1.1, 0.755, t.z - 0.3]} scale={0.4} />
-      <Prop name="Clipboard_01" position={[t.x - 1.3, 0.755, t.z + 0.4]} rot={0.4} />
-      <Prop name="Coffee_Tray_01_Full" position={[t.x + 1.6, 0.75, t.z + 0.1]} />
+      <Prop name="Phone_Conference_01" position={[t.x, 0.76, t.z]} />
+      <Prop name="Laptop_01" position={[t.x - 1.2, 0.76, t.z - 0.5]} />
+      <Prop name="Laptop_02" position={[t.x + 0.15, 0.76, t.z + 0.55]} rot={Math.PI} />
+      <Prop name="Cup_Coffee_Disposable_Closed_01" position={[t.x + 0.6, 0.76, t.z + 0.5]} />
+      <Prop name="Cup_Red_01" position={[t.x - 0.6, 0.76, t.z - 0.45]} />
+      <Prop name="Papers_02" position={[t.x + 1.0, 0.76, t.z - 0.3]} scale={0.4} />
+      <Prop name="Clipboard_01" position={[t.x - 1.2, 0.76, t.z + 0.4]} rot={0.4} />
+      <Prop name="Coffee_Tray_01_Full" position={[t.x + 1.5, 0.76, t.z + 0.1]} />
       <MeetingScreen />
       <Prop name="Whiteboard_02" position={[-11.0, 0, -13.2]} rot={-Math.PI / 2} />
       <Prop name="Presentation_Chart_01" position={[-10.8, 0, -6.3]} rot={-0.8} />
@@ -549,6 +549,7 @@ function ManagerOffice() {
       <Prop name="Couch_02" position={[-3.6, 0, -7.0]} rot={-Math.PI / 2} />
       <Prop name="CoffeeTable_03" position={[-4.75, 0, -7.0]} />
       <Prop name="Book_Magazine_01" position={[-4.75, 0.53, -7.0]} rot={0.4} />
+      <Prop name="Cup_Red_01" position={[-4.75, 0.53, -6.6]} />
       <Prop name="CoatRack_01" position={[-9.45, 0, -13.3]} />
       {/* putting green along the east wall, away from the door; it runs 2.7 m toward -z with the hole at the far end */}
       <Prop name="Minigolf_Green_01" position={[-3.05, 0, -10.95]} />

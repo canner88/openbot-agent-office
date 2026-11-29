@@ -1,13 +1,15 @@
 import { Suspense, useEffect, useMemo } from 'react';
 import { Canvas, useThree } from '@react-three/fiber';
 import { Environment, Lightformer } from '@react-three/drei';
-import { EffectComposer, N8AO, Bloom, Vignette, ToneMapping, HueSaturation, BrightnessContrast } from '@react-three/postprocessing';
+import { EffectComposer, N8AO, Bloom, Vignette, ToneMapping, HueSaturation, BrightnessContrast, Noise } from '@react-three/postprocessing';
 import { ToneMappingMode } from 'postprocessing';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { useOffice } from '../store/useOffice';
 import { Office } from './Office';
 import { Agents } from './Agents';
+import { Connections } from './Connections';
+import { DustMotes } from './DustMotes';
 import { Player } from './Player';
 import { Npcs } from './Npcs';
 import { CameraDirector, PRESETS } from './CameraDirector';
@@ -72,13 +74,15 @@ export function OfficeScene() {
 
       <hemisphereLight args={['#4a5f8f', '#2a1d14']} intensity={inside ? INSIDE.hemisphere : 0.6} />
       <ambientLight intensity={inside ? INSIDE.ambient : 0.1} color="#ffe2c2" />
+      <pointLight position={[0, 4, 0]} intensity={0.3} color="#7c9cff" distance={30} />
+      <pointLight position={[-15, 3, 5]} intensity={0.2} color="#fbbf24" distance={20} />
       {/* moonlight */}
       <directionalLight
         position={[22, 30, 18]}
         intensity={0.75}
         color="#a9bcff"
         castShadow
-        shadow-mapSize={[4096, 4096]}
+        shadow-mapSize={[2048, 2048]}
         shadow-camera-left={-34}
         shadow-camera-right={34}
         shadow-camera-top={30}
@@ -104,6 +108,8 @@ export function OfficeScene() {
       <Office />
       <Suspense fallback={null}>
         <Agents />
+        <Connections />
+        <DustMotes />
         <Npcs />
         <Player />
       </Suspense>
@@ -112,14 +118,15 @@ export function OfficeScene() {
       {PERF_SHOT && <PerfProbe />}
 
       <StaticShadows />
-      <EffectComposer multisampling={2}>
+      <EffectComposer multisampling={1}>
         {/* at eye level a 1.1 m occlusion radius turns every corner brown, so inside it is tighter and lighter */}
         <N8AO aoRadius={inside ? INSIDE.ao.radius : 1.1} intensity={inside ? INSIDE.ao.intensity : 2.6} distanceFalloff={1.2} color="#3a2414" halfRes quality="medium" />
-        <Bloom intensity={0.35} luminanceThreshold={0.82} luminanceSmoothing={0.2} mipmapBlur />
-        <HueSaturation saturation={0.08} />
-        <BrightnessContrast brightness={0.02} contrast={0.08} />
+        <Bloom intensity={0.3} luminanceThreshold={0.8} luminanceSmoothing={0.2} mipmapBlur />
+        <Noise opacity={0.02} />
+        <HueSaturation saturation={0.12} />
+        <BrightnessContrast brightness={0.03} contrast={0.12} />
         <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
-        <Vignette offset={0.28} darkness={0.5} />
+        <Vignette offset={0.25} darkness={0.55} />
       </EffectComposer>
     </Canvas>
   );

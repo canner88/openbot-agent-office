@@ -25,6 +25,8 @@ const services = new Map(); // id -> oxirgi Service hodisasi
 const recentLogs = []; // yangi ulangan brauzer uchun oxirgi loglar
 
 const presence = new Map();
+const collabRooms = new Map(); // roomId -> Set of client res
+const collabUsers = new Map(); // roomId -> Map of clientId -> userName
 
 function broadcast(ev) {
   if (ev.hook === 'Service') services.set(ev.id, ev);
@@ -149,6 +151,82 @@ function handler(req, res) {
       config: config.file, services: services.size, port: listening.port, urls: listening.urls, tried: listening.tried,
       premium: premiumReady(),
     }));
+    return;
+  }
+
+  // Webhook endpoint for external systems
+  if (req.method === 'POST' && req.url === '/webhook') {
+    let body = '';
+    req.on('data', (c) => { body += c; if (body.length > 256_000) req.destroy(); });
+    req.on('end', () => {
+      try {
+        const parsed = JSON.parse(body || '{}');
+        // Accept { agent, message, severity, status } or raw event
+        if (parsed.agent && parsed.message) {
+          const ev = {
+            hook: 'Log',
+            agent: parsed.agent,
+            text: parsed.message,
+            severity: parsed.severity || 'info',
+            level: parsed.level || parsed.severity || 'info',
+          };
+          broadcast(ev);
+        } else if (parsed.hook) {
+          for (const ev of Array.isArray(parsed) ? parsed : [parsed]) if (ev && ev.hook) broadcast(ev);
+        } else {
+          broadcast({ hook: 'Log', agent: parsed.agent || 'system', text: JSON.stringify(parsed).slice(0, 200), severity: 'info' });
+        }
+        res.writeHead(200, { ...CORS, 'content-type': 'application/json' }).end(JSON.stringify({ ok: true }));
+      } catch {
+        res.writeHead(400, { ...CORS, 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Invalid JSON' }));
+      }
+    });
+    return;
+  }
+
+  // Collaboration endpoints
+  if (req.method === 'POST' && req.url === '/collab/join') {
+    let body = '';
+    req.on('data', (c) => { body += c; });
+    req.on('end', () => {
+      try {
+        const parsed = JSON.parse(body || '{}');
+        const roomId = String(parsed.roomId || '').trim();
+        const userName = String(parsed.userName || 'Anonim').trim();
+        const clientId = String(parsed.clientId || Date.now());
+        if (!roomId) { res.writeHead(400, CORS).end(JSON.stringify({ error: 'roomId gerekli' })); return; }
+        if (!collabRooms.has(roomId)) { collabRooms.set(roomId, new Set()); collabUsers.set(roomId, new Map()); }
+        collabRooms.get(roomId).add(clientId);
+        collabUsers.get(roomId).set(clientId, userName);
+        // Broadcast to all clients in room
+        const users = [...collabUsers.get(roomId).values()];
+        const data = JSON.stringify({ type: 'collab', roomId, users, event: 'join', userName });
+        for (const c of clients) c.write(`data: ${data}\n\n`);
+        res.writeHead(200, { ...CORS, 'content-type': 'application/json' }).end(JSON.stringify({ ok: true, users }));
+      } catch { res.writeHead(400, CORS).end(JSON.stringify({ error: 'Invalid JSON' })); }
+    });
+    return;
+  }
+
+  if (req.method === 'POST' && req.url === '/collab/leave') {
+    let body = '';
+    req.on('data', (c) => { body += c; });
+    req.on('end', () => {
+      try {
+        const parsed = JSON.parse(body || '{}');
+        const roomId = String(parsed.roomId || '').trim();
+        const clientId = String(parsed.clientId || '');
+        if (collabRooms.has(roomId)) {
+          collabRooms.get(roomId).delete(clientId);
+          const userName = collabUsers.get(roomId)?.get(clientId);
+          collabUsers.get(roomId)?.delete(clientId);
+          const users = collabUsers.has(roomId) ? [...collabUsers.get(roomId).values()] : [];
+          const data = JSON.stringify({ type: 'collab', roomId, users, event: 'leave', userName });
+          for (const c of clients) c.write(`data: ${data}\n\n`);
+        }
+        res.writeHead(200, { ...CORS, 'content-type': 'application/json' }).end(JSON.stringify({ ok: true }));
+      } catch { res.writeHead(400, CORS).end(JSON.stringify({ error: 'Invalid JSON' })); }
+    });
     return;
   }
 

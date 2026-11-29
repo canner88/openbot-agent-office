@@ -3,6 +3,7 @@ import type { AgentId, Lang } from '../types';
 export interface PlannedTask {
   key: string;
   assignee: AgentId;
+  collaborators?: AgentId[];
   title: string;
   effort: number;
   after: string[];
@@ -89,8 +90,8 @@ export function planProject(brief: string, lang: Lang): PlannedTask[] {
   ];
   features.forEach((f, i) => {
     tasks.push({ key: `design${i}`, assignee: 'designer', title: `${t.design}: ${f}`, effort: jitter(9), after: ['system'], feature: f, kind: 'design' });
-    tasks.push({ key: `build${i}`, assignee: 'developer', title: `${t.build}: ${f}`, effort: jitter(15), after: [`design${i}`], feature: f, kind: 'build' });
-    tasks.push({ key: `test${i}`, assignee: 'qa', title: `${t.test}: ${f}`, effort: jitter(8), after: [`build${i}`], feature: f, kind: 'test' });
+    tasks.push({ key: `build${i}`, assignee: 'developer', collaborators: ['qa'], title: `${t.build}: ${f}`, effort: jitter(15), after: [`design${i}`], feature: f, kind: 'build' });
+    tasks.push({ key: `test${i}`, assignee: 'qa', collaborators: ['developer'], title: `${t.test}: ${f}`, effort: jitter(8), after: [`build${i}`], feature: f, kind: 'test' });
   });
   tasks.push({ key: 'review', assignee: 'manager', title: t.review, effort: jitter(6), after: features.map((_, i) => `test${i}`), kind: 'review' });
   return tasks;

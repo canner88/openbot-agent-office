@@ -10,6 +10,7 @@ import { AgentPanel } from './ui/AgentPanel';
 import { ChatWindow } from './ui/ChatWindow';
 import { AssignModal, ManagerModal, MeetingModal, WhiteboardModal } from './ui/Modals';
 import { LifeHud, PauseMenu } from './ui/LifeHud';
+import { VoiceCommand } from './ui/VoiceCommand';
 
 export default function App() {
   const mode = useOffice((s) => s.mode);
@@ -52,6 +53,7 @@ export default function App() {
       <div className="relative h-full w-full">
         <div className="absolute inset-0"><OfficeScene /></div>
         {mode === 'life' && <LifeHud />}
+        {mode === 'life' && <VoiceCommand />}
         <div className="pointer-events-none fixed bottom-20 left-1/2 z-30 -translate-x-1/2">
           <AnimatePresence>{chatWith && <ChatWindow key={chatWith} id={chatWith} />}</AnimatePresence>
         </div>
@@ -80,6 +82,7 @@ export default function App() {
       </div>
 
       {mode === 'life' && <LifeHud />}
+      {mode === 'life' && <VoiceCommand />}
 
       <div className="pointer-events-none fixed bottom-20 left-1/2 z-30 -translate-x-1/2">
         <AnimatePresence>{chatWith && <ChatWindow key={chatWith} id={chatWith} />}</AnimatePresence>

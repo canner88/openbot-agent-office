@@ -137,7 +137,7 @@ export class SimulationAdapter implements AgentDataAdapter {
         project.taskIds.push(id);
         this.meta.set(id, { kind: p.kind, feature: p.feature, milestones: new Set(), thinkingUntil: 0 });
         this.upsert({
-          id, projectId: project.id, title: p.title, assignee: p.assignee, status: 'queued', progress: 0,
+          id, projectId: project.id, title: p.title, assignee: p.assignee, collaborators: p.collaborators ?? [], status: 'queued', progress: 0,
           dependsOn: p.after.map((k) => byKey.get(k)!), effort: p.effort, createdAt: Date.now(), source: 'plan',
         });
       }
@@ -195,7 +195,7 @@ export class SimulationAdapter implements AgentDataAdapter {
     const L = this.L;
     const task: Task = {
       id: uid('task'), projectId: this.project && this.project.status !== 'completed' ? this.project.id : null,
-      title, assignee: agentId, status: 'queued', progress: 0, dependsOn: [], effort: 10 + Math.round(Math.random() * 5),
+      title, assignee: agentId, collaborators: [], status: 'queued', progress: 0, dependsOn: [], effort: 10 + Math.round(Math.random() * 5),
       createdAt: Date.now(), source: 'user',
     };
     this.meta.set(task.id, { kind: 'user', milestones: new Set(), thinkingUntil: 0 });
@@ -335,11 +335,11 @@ export class SimulationAdapter implements AgentDataAdapter {
         this.log(id, 'error', `Bug found in ${f}: ${bug}`);
         this.say('qa', L.handoff.bug(f, bug), 'developer');
         const fix: Task = {
-          id: uid('task'), projectId: task.projectId, title: (this.lang === 'uz' ? 'Tuzatish: ' : 'Fix: ') + bug, assignee: 'developer',
+          id: uid('task'), projectId: task.projectId, title: (this.lang === 'uz' ? 'Tuzatish: ' : 'Fix: ') + bug, assignee: 'developer', collaborators: ['qa'],
           status: 'queued', progress: 0, dependsOn: [], effort: 8, createdAt: Date.now(), source: 'qa',
         };
         const retest: Task = {
-          id: uid('task'), projectId: task.projectId, title: (this.lang === 'uz' ? 'Qayta test: ' : 'Re-test: ') + f, assignee: 'qa',
+          id: uid('task'), projectId: task.projectId, title: (this.lang === 'uz' ? 'Qayta test: ' : 'Re-test: ') + f, assignee: 'qa', collaborators: ['developer'],
           status: 'queued', progress: 0, dependsOn: [fix.id], effort: 5, createdAt: Date.now(), source: 'plan',
         };
         this.meta.set(fix.id, { kind: 'fix', feature: f, milestones: new Set(), thinkingUntil: 0 });

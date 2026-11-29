@@ -35,6 +35,10 @@ export interface Agent extends AgentProfile {
   /** For place === 'meeting': seat index around the table. */
   seat?: number;
   speaking: boolean;
+  /** Performance metrics for OpenBot agents. */
+  metrics?: { turns: number; errors: number; retries: number; totalActiveMs: number };
+  /** Multi-project: which OpenBot DB this agent belongs to. */
+  dbIndex?: number;
   /** Set by the 3D world: true once the agent has reached `place` (and sat down, if it is a seat). */
   arrived?: boolean;
   /** Plugin mode: no role of the team sits here, so the seat is empty (not shown as an agent). */
@@ -48,6 +52,7 @@ export interface Task {
   projectId: string | null;
   title: string;
   assignee: AgentId;
+  collaborators: AgentId[];
   status: TaskStatus;
   progress: number; // 0..100
   dependsOn: string[];

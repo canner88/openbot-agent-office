@@ -74,6 +74,17 @@ export function AgentPanel({ id }: { id: AgentId }) {
                 <div key={l} className="rounded-lg bg-white/5 py-2"><div className="text-[18px] font-bold">{v}</div><div className="text-[10.5px] uppercase tracking-wider text-muted">{l}</div></div>
               ))}
             </div>
+            {a.metrics && (
+              <div className="rounded-lg border border-line bg-black/20 p-3">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-muted mb-2">Performans Metrikleri</div>
+                <div className="grid grid-cols-2 gap-2 text-[12px]">
+                  <div className="flex justify-between"><span className="text-muted">Toplam tur</span><span className="font-bold">{a.metrics.turns}</span></div>
+                  <div className="flex justify-between"><span className="text-muted">Hata sayısı</span><span className="font-bold text-red-300">{a.metrics.errors}</span></div>
+                  <div className="flex justify-between"><span className="text-muted">Retry</span><span className="font-bold">{a.metrics.retries}</span></div>
+                  <div className="flex justify-between"><span className="text-muted">Aktif süre</span><span className="font-bold">{Math.round(a.metrics.totalActiveMs / 1000)}s</span></div>
+                </div>
+              </div>
+            )}
             <div>
               <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-muted">Sonuçlar</div>
               {done.length === 0 && <p className="text-[12px] text-muted">Henüz biten iş yok.</p>}
@@ -84,8 +95,35 @@ export function AgentPanel({ id }: { id: AgentId }) {
                 </div>
               ))}
             </div>
-          </div>
-        )}
+            {(() => {
+          const interactions = s.messages
+            .filter((m) => m.channel === 'team' && (m.from === id || m.to === id) && m.to !== 'all' && m.to !== 'user' && m.from !== 'user' && m.from !== 'system')
+            .reduce((acc, m) => {
+              const other = m.from === id ? (m.to as string) : m.from;
+              if (!acc[other]) acc[other] = { count: 0, lastTs: 0 };
+              acc[other].count++;
+              acc[other].lastTs = Math.max(acc[other].lastTs, m.ts);
+              return acc;
+            }, {} as Record<string, { count: number; lastTs: number }>);
+          const entries = Object.entries(interactions);
+          if (entries.length === 0) return null;
+          return (
+            <div className="rounded-lg border border-line bg-black/20 p-3">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-muted mb-2">Etkileşim Geçmişi</div>
+              <div className="flex flex-col gap-1.5">
+                {entries.map(([otherId, info]) => (
+                  <div key={otherId} className="flex items-center gap-2 text-[12px]">
+                    <AgentBadge id={otherId} size={18} />
+                    <span className="flex-1 truncate font-semibold" style={{ color: s.agents[otherId]?.color ?? '#3b82f6' }}>{s.agents[otherId]?.name ?? otherId}</span>
+                    <span className="text-[10.5px] text-muted">{info.count} mesaj</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
+      </div>
+    )}
 
         {s.tab === 'tasks' && (
           <div className="flex flex-col gap-1.5">
@@ -95,6 +133,9 @@ export function AgentPanel({ id }: { id: AgentId }) {
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[12.5px] font-semibold">{t.title}</span>
                   <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${t.status === 'completed' ? 'bg-emerald-400/15 text-emerald-300' : t.status === 'running' ? 'bg-amber-400/15 text-amber-300' : t.status === 'paused' ? 'bg-violet-400/15 text-violet-300' : t.status === 'error' ? 'bg-red-400/15 text-red-300' : 'bg-white/8 text-muted'}`}>{TASK_TR[t.status] ?? t.status}</span>
+                  {t.collaborators && t.collaborators.length > 0 && (
+                    <span className="shrink-0 text-[10px] text-muted">+{t.collaborators.length} işbirliği</span>
+                  )}
                 </div>
                 <div className="mt-1.5"><Progress value={t.status === 'completed' ? 100 : t.progress} color={a.color} h={4} /></div>
                 <div className="mt-1 flex justify-between text-[10.5px] text-muted">

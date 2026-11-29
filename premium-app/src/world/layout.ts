@@ -208,11 +208,11 @@ export const deskSeat = (id: AgentId): Spot => {
 export const MEETING_TABLE = { x: -15, z: -10.3, w: 4.06, d: 2.22 };
 /** Seats 0–4 are the agents' (0 = head of the table), the rest are free for the player. */
 export const MEETING_SEATS: Spot[] = [
-  { x: -17.5, z: -10.3, rot: Math.PI / 2 },
-  { x: -16.25, z: -11.9, rot: 0 },
-  { x: -15, z: -11.9, rot: 0 },
-  { x: -16.25, z: -8.7, rot: Math.PI },
-  { x: -15, z: -8.7, rot: Math.PI },
+  { x: -17.2, z: -10.3, rot: Math.PI / 2 },
+  { x: -16.0, z: -11.6, rot: 0 },
+  { x: -14.8, z: -11.6, rot: 0 },
+  { x: -16.0, z: -9.0, rot: Math.PI },
+  { x: -14.8, z: -9.0, rot: Math.PI },
 ];
 export const GUEST_SEATS: Spot[] = [
   { x: -13.75, z: -11.9, rot: 0 },

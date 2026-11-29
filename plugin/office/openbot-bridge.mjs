@@ -7,8 +7,8 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { post } from './net.mjs';
 
-const DB = process.env.OPENBOT_DB
-  || path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'OpenBot', 'openbot.db');
+const DBS = (process.env.OPENBOT_DBS || process.env.OPENBOT_DB || path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'OpenBot', 'openbot.db'))
+  .split(',').map(s => s.trim()).filter(Boolean);
 const PROJECT = process.env.AGENT_OFFICE_PROJECT
   || path.join(os.homedir(), 'OpenBot', 'Shared', 'agent-office-live');
 const TEAM_FILE = path.join(PROJECT, '.agent-office.json');
@@ -61,48 +61,59 @@ function kindOf(name, title) {
 }
 
 function readAgents() {
-  const db = new DatabaseSync(DB, { readOnly: true, timeout: 1500 });
-  try {
-    const rows = db.prepare(SQL).all().filter((r) => String(r.id || '').startsWith('agent-'));
-    const used = new Map();
-    return rows.map((row) => {
-      let profile = {};
-      try { profile = JSON.parse(row.json || '{}'); } catch { /* bad row */ }
-      const name = clip(profile.name || 'agent', 40);
-      let id = slug(name, row.id);
-      if (used.has(id)) id = `${id}-${String(row.id).slice(-4)}`;
-      used.set(id, true);
-      const turn = String(row.turn_status || '');
-      const running = turn === 'running';
-      const waiting = Number(row.waits) > 0;
-      const failed = turn === 'failed' || turn === 'interrupted';
-      const status = waiting ? 'wait' : running ? 'work' : failed ? 'error' : 'rest';
-      const error = turn === 'interrupted' ? 'Tur yarıda kesildi.' : turn === 'failed' ? 'Son tur hata ile bitti.' : '';
-      return {
-        openbotId: String(row.id),
-        id,
-        name,
-        kind: kindOf(name, profile.title || ''),
-        role: clip(profile.title || '', 80),
-        status,
-        task: clip(row.title || '', 100),
-        reply: failed ? '' : clip(row.reply || '', 180),
-        error,
-        item: String(row.item || 'edit'),
-      };
-    });
-  } finally {
-    db.close();
+  const allAgents = [];
+  const used = new Map();
+  for (let di = 0; di < DBS.length; di++) {
+    const dbPath = DBS[di];
+    if (!fs.existsSync(dbPath)) continue;
+    const db = new DatabaseSync(dbPath, { readOnly: true, timeout: 1500 });
+    try {
+      const rows = db.prepare(SQL).all().filter((r) => String(r.id || '').startsWith('agent-'));
+      for (const row of rows) {
+        let profile = {};
+        try { profile = JSON.parse(row.json || '{}'); } catch { /* bad row */ }
+        const name = clip(profile.name || 'agent', 40);
+        const dbSuffix = DBS.length > 1 ? `-${di}` : '';
+        let id = slug(name, row.id) + dbSuffix;
+        if (used.has(id)) id = `${id}-${String(row.id).slice(-4)}`;
+        used.set(id, true);
+        const turn = String(row.turn_status || '');
+        const running = turn === 'running';
+        const waiting = Number(row.waits) > 0;
+        const failed = turn === 'failed' || turn === 'interrupted';
+        const status = waiting ? 'wait' : running ? 'work' : failed ? 'error' : 'rest';
+        const error = turn === 'interrupted' ? 'Tur yarıda kesildi.' : turn === 'failed' ? 'Son tur hata ile bitti.' : '';
+        allAgents.push({
+          openbotId: String(row.id),
+          id,
+          name: DBS.length > 1 ? `${name} (P${di + 1})` : name,
+          kind: kindOf(name, profile.title || ''),
+          role: clip(profile.title || '', 80),
+          status,
+          task: clip(row.title || '', 100),
+          reply: failed ? '' : clip(row.reply || '', 180),
+          error,
+          item: String(row.item || 'edit'),
+          _dbIndex: di,
+          _dbPath: dbPath,
+        });
+      }
+    } finally {
+      db.close();
+    }
   }
+  return allAgents;
 }
 
 function writeTeam(agents) {
   fs.mkdirSync(PROJECT, { recursive: true });
   const body = {
-    team: agents.map((a) => ({ id: a.id, name: a.name, kind: a.kind, role: a.role, openbotId: a.openbotId })),
+    team: agents.map((a) => ({ id: a.id, name: a.name, kind: a.kind, role: a.role, openbotId: a.openbotId, dbIndex: a._dbIndex ?? 0 })),
     docker: false,
     logs: [],
     source: 'openbot',
+    multiProject: DBS.length > 1,
+    dbCount: DBS.length,
   };
   const next = JSON.stringify(body, null, 2);
   const prev = fs.existsSync(TEAM_FILE) ? fs.readFileSync(TEAM_FILE, 'utf8') : '';
@@ -121,6 +132,20 @@ const toolOf = (item) => {
 const seen = new Map();
 let lastPresence = '';
 
+// Performance metrics per agent
+const metrics = new Map();
+function getMetrics(id) {
+  if (!metrics.has(id)) {
+    metrics.set(id, { turns: 0, errors: 0, retries: 0, lastActive: null, totalActiveMs: 0, activeSince: null });
+  }
+  return metrics.get(id);
+}
+
+// Auto-retry config
+const MAX_RETRIES = 3;
+const RETRY_COOLDOWN_MS = 30000; // 30 seconds
+const retryTimers = new Map();
+
 async function tick() {
   const agents = readAgents();
   writeTeam(agents);
@@ -135,6 +160,53 @@ async function tick() {
   for (const a of agents) {
     const prev = seen.get(a.id);
     const sig = `${a.status}|${a.task}|${a.item}`;
+    const m = getMetrics(a.id);
+
+    // Track metrics
+    if (a.status === 'work' || a.status === 'wait') {
+      if (!m.activeSince) m.activeSince = Date.now();
+      m.turns++;
+    } else {
+      if (m.activeSince) {
+        m.totalActiveMs += Date.now() - m.activeSince;
+        m.activeSince = null;
+      }
+    }
+    if (a.status === 'error') m.errors++;
+
+    // Auto-retry: if agent errored and hasn't exceeded max retries
+    if (a.status === 'error' && m.retries < MAX_RETRIES) {
+      if (!retryTimers.has(a.id)) {
+        const timer = setTimeout(async () => {
+          try {
+            const root = path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'OpenBot', 'automation');
+            const url = fs.readFileSync(path.join(root, 'url'), 'utf8').trim().replace(/\\/$/, '');
+            const token = fs.readFileSync(path.join(root, 'token'), 'utf8').trim();
+            if (url && token) {
+              await fetch(`${url}/v1/agents/${encodeURIComponent(a.openbotId)}/messages`, {
+                method: 'POST',
+                headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+                body: JSON.stringify({ text: 'Son görev hata ile sonlandı. Lütfen tekrar deneyin.', clientMessageId: `office-retry:${Date.now()}` }),
+              });
+              m.retries++;
+              console.log(`Auto-retry sent to ${a.name} (attempt ${m.retries}/${MAX_RETRIES})`);
+            }
+          } catch (e) {
+            console.error(`Auto-retry failed for ${a.name}: ${e.message}`);
+          }
+          retryTimers.delete(a.id);
+        }, RETRY_COOLDOWN_MS);
+        retryTimers.set(a.id, timer);
+      }
+    } else if (a.status === 'work' || a.status === 'wait') {
+      // Reset retry count on successful work
+      m.retries = 0;
+      if (retryTimers.has(a.id)) {
+        clearTimeout(retryTimers.get(a.id));
+        retryTimers.delete(a.id);
+      }
+    }
+
     if (!prev) {
       if (a.status === 'work' || a.status === 'wait') {
         events.push({ hook: 'SubagentStart', agent_type: a.id, agent_id: a.openbotId });
@@ -155,10 +227,20 @@ async function tick() {
       }
     }
     seen.set(a.id, { sig, status: a.status, openbotId: a.openbotId });
+
+    // Include metrics in presence
+    a.metrics = {
+      turns: m.turns,
+      errors: m.errors,
+      retries: m.retries,
+      totalActiveMs: m.totalActiveMs + (m.activeSince ? Date.now() - m.activeSince : 0),
+    };
   }
   const people = agents.map((a) => ({
     id: a.id, name: a.name, status: a.status, task: a.task || '',
     reply: a.reply || '', error: a.error || '', openbotId: a.openbotId,
+    metrics: a.metrics || { turns: 0, errors: 0, retries: 0, totalActiveMs: 0 },
+    dbIndex: a._dbIndex ?? 0,
   }));
   const presenceSig = people.map((p) => `${p.id}|${p.status}|${p.task}|${p.reply}|${p.error}`).join('\n');
   if (presenceSig !== lastPresence) {

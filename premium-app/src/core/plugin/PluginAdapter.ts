@@ -17,7 +17,7 @@ interface HookEvent {
   tool_use_id?: string;
   error?: string;
   team?: TeamRole[];
-  presence?: { id: string; name?: string; status?: string; task?: string; reply?: string; error?: string; openbotId?: string }[];
+  presence?: { id: string; name?: string; status?: string; task?: string; reply?: string; error?: string; openbotId?: string; metrics?: { turns: number; errors: number; retries: number; totalActiveMs: number }; dbIndex?: number }[];
   people?: { id: string; name?: string; status?: string; task?: string; openbotId?: string }[];
   project?: string;
   text?: string;
@@ -163,7 +163,7 @@ export class PluginAdapter implements AgentDataAdapter {
         this.ctx.emit({
           type: 'task.upsert',
           task: {
-            id: taskId, projectId: null, title, assignee: id,
+            id: taskId, projectId: null, title, assignee: id, collaborators: [],
             status: failed ? 'error' : working ? 'running' : 'completed',
             progress: working ? 40 : 100, dependsOn: [], effort: 0, createdAt: now(), source: 'user',
           },
@@ -175,6 +175,8 @@ export class PluginAdapter implements AgentDataAdapter {
         currentTaskId: title ? taskId : null,
         vacant: false,
         arrived: true,
+        metrics: p.metrics,
+        dbIndex: p.dbIndex,
       };
       if (p.name && (id !== 'manager' || p.id === 'director')) patch.name = p.name;
       this.live.set(id, String(p.status || 'rest'));
@@ -276,7 +278,7 @@ export class PluginAdapter implements AgentDataAdapter {
           this.fill(seat);
           const title = short(ev.input?.description ?? ev.input?.prompt, 70) || 'Sub-agent task';
           const task: Task & { toolUseId?: string; startedReal: number } = {
-            id: uid('task'), projectId: this.project?.id ?? null, title, assignee: seat, status: 'running', progress: 10,
+            id: uid('task'), projectId: this.project?.id ?? null, title, assignee: seat, collaborators: [], status: 'running', progress: 10,
             dependsOn: [], effort: 0, createdAt: now(), startedAt: now(), source: 'plan', toolUseId: ev.tool_use_id, startedReal: now(),
           };
           this.open.set(seat, task);

@@ -3,6 +3,35 @@ import { useOffice, selectProject } from '../store/useOffice';
 import { AGENT_IDS } from '../core/types';
 import { PROFILES } from '../core/agents';
 import { AgentBadge, Btn, Progress, Section, StatusPill, clock } from './common';
+import { StatsPanel } from './StatsPanel';
+import { TeamPanel } from './TeamPanel';
+import { ReplayPanel } from './ReplayPanel';
+import { WebhookPanel } from './WebhookPanel';
+import { CustomRolesPanel } from './CustomRolesPanel';
+import { PerformanceDashboard } from './PerformanceDashboard';
+import { TrainingMode } from './TrainingMode';
+import { AnalyticsExport } from './AnalyticsExport';
+import { SlackDiscordPanel } from './SlackDiscordPanel';
+import { TaskScheduler } from './TaskScheduler';
+import { VoiceProfiles } from './VoiceProfiles';
+import { AgentMarketplace } from './AgentMarketplace';
+import { CollaborationPanel } from './CollaborationPanel';
+import { OfficeMapEditor } from './OfficeMapEditor';
+import { KanbanBoard } from './KanbanBoard';
+import { TaskTemplates } from './TaskTemplates';
+import { AgentMood } from './AgentMood';
+import { LogStreamer } from './LogStreamer';
+import { AgentCompare } from './AgentCompare';
+import { AutoAssign } from './AutoAssign';
+import { AmbientSounds } from './AmbientSounds';
+import { GroupChat } from './GroupChat';
+import { CameraPaths } from './CameraPaths';
+import { AvatarCustomization } from './AvatarCustomization';
+import { TaskDependencyGraph } from './TaskDependencyGraph';
+import { AgentTimeline } from './AgentTimeline';
+import { NotificationCenter } from './NotificationCenter';
+import { Minimap } from './Minimap';
+import { CharacterCreator } from './CharacterCreator';
 
 const EXAMPLES = ['Modern bir e-ticaret sitesi kur.', 'Grafikli bir yönetim paneli yap', 'Bir kahve markası için açılış sayfası'];
 
@@ -162,7 +191,92 @@ export function Dashboard() {
   return (
     <div className="scroll-thin pointer-events-auto flex h-full w-[340px] flex-col gap-2 overflow-y-auto pb-3 pr-1">
       <Stats />
+      <StatsPanel />
+      <Section title="Takımlar">
+        <TeamPanel />
+      </Section>
       <TaskInput />
+      <Section title="Yeniden Oynatma">
+        <ReplayPanel />
+      </Section>
+      <Section title="Webhook Entegrasyonu">
+        <WebhookPanel />
+      </Section>
+      <Section title="Özel Ajan Rolleri">
+        <CustomRolesPanel />
+      </Section>
+      <Section title="Performans Dashboard">
+        <PerformanceDashboard />
+      </Section>
+      <Section title="Eğitim Modu">
+        <TrainingMode />
+      </Section>
+      <Section title="Analitik Dışa Aktarma">
+        <AnalyticsExport />
+      </Section>
+      <Section title="Slack/Discord Entegrasyonu">
+        <SlackDiscordPanel />
+      </Section>
+      <Section title="Görev Zamanlayıcı">
+        <TaskScheduler />
+      </Section>
+      <Section title="Ses Profilleri">
+        <VoiceProfiles />
+      </Section>
+      <Section title="Ajan Marketplace">
+        <AgentMarketplace />
+      </Section>
+      <Section title="Gerçek Zamanlı İşbirliği">
+        <CollaborationPanel />
+      </Section>
+      <Section title="Ofis Haritası Editörü">
+        <OfficeMapEditor />
+      </Section>
+      <Section title="Kanban Görev Tahtası">
+        <KanbanBoard />
+      </Section>
+      <Section title="Görev Şablonları">
+        <TaskTemplates />
+      </Section>
+      <Section title="Ajan Ruh Hali">
+        <AgentMood />
+      </Section>
+      <Section title="Gerçek Zamanlı Log">
+        <LogStreamer />
+      </Section>
+      <Section title="Ajan Karşılaştırma">
+        <AgentCompare />
+      </Section>
+      <Section title="Otomatik Ajan Atama">
+        <AutoAssign />
+      </Section>
+      <Section title="Ortam Sesleri">
+        <AmbientSounds />
+      </Section>
+      <Section title="Grup Sohbeti">
+        <GroupChat />
+      </Section>
+      <Section title="Kamera Yolları">
+        <CameraPaths />
+      </Section>
+      <Section title="Avatar Özelleştirme">
+        <AvatarCustomization />
+      </Section>
+      <Section title="Görev Bağımlılık Grafiği">
+        <TaskDependencyGraph />
+      </Section>
+      <Section title="Ajan Zaman Çizelgesi">
+        <AgentTimeline />
+      </Section>
+      <Section title="Bildirim Merkezi">
+        <NotificationCenter />
+      </Section>
+      <Section title="Ofis Mini Haritası">
+        <Minimap />
+      </Section>
+      <Section title="Karakter Yaratma">
+        <CharacterCreator />
+      </Section>
       <AgentActivity />
       <Timeline />
       <RecentLog />

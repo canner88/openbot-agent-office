@@ -5,6 +5,7 @@ import { uid } from '../core/types';
 import { initialAgents } from '../core/agents';
 import { SimulationAdapter } from '../core/simulation/SimulationAdapter';
 import { PluginAdapter, replayUrl } from '../core/plugin/PluginAdapter';
+import { playTone } from '../core/sound';
 
 /** Served by the Agent Office plugin (or replaying a recording): show its live Claude Code events by default. */
 export const IN_PLUGIN = location.pathname.startsWith('/premium') || !!replayUrl();
@@ -16,6 +17,29 @@ export type PanelTab = 'overview' | 'tasks' | 'activity' | 'comms';
 export type SourceKind = 'demo' | 'claude-code';
 export type CameraPreset = 'overview' | 'workspace' | 'meeting' | 'manager' | 'lounge' | 'kitchen' | 'security';
 export type Modal = null | 'whiteboard' | 'manager' | 'assign' | 'meeting';
+export type TimeOfDay = 'day' | 'evening' | 'night';
+export type Theme = 'default' | 'modern' | 'minimal' | 'cyber';
+export interface AgentPref { model?: string; color?: string; palette?: '01' | '02' | '03' | '04'; wear?: ('Headset' | 'Nametag' | 'Earpiece' | 'Identity' | 'Pens')[] }
+
+const PREFS_KEY = 'agent-office.prefs.v1';
+function loadPrefs(): { timeOfDay: TimeOfDay; soundOn: boolean; agentPrefs: Record<string, AgentPref>; theme: Theme } {
+  try {
+    const raw = localStorage.getItem(PREFS_KEY);
+    if (raw) {
+      const p = JSON.parse(raw);
+      return {
+        timeOfDay: p.timeOfDay === 'day' || p.timeOfDay === 'night' ? p.timeOfDay : 'evening',
+        soundOn: p.soundOn !== false,
+        agentPrefs: p.agentPrefs && typeof p.agentPrefs === 'object' ? p.agentPrefs : {},
+        theme: ['default', 'modern', 'minimal', 'cyber'].includes(p.theme) ? p.theme : 'default',
+      };
+    }
+  } catch { /* ignore */ }
+  return { timeOfDay: 'evening', soundOn: true, agentPrefs: {}, theme: 'default' };
+}
+function savePrefs(p: { timeOfDay: TimeOfDay; soundOn: boolean; agentPrefs: Record<string, AgentPref>; theme: Theme }) {
+  try { localStorage.setItem(PREFS_KEY, JSON.stringify(p)); } catch { /* ignore */ }
+}
 
 interface OfficeState extends OfficeSnapshot {
   adapter: AgentDataAdapter;
@@ -40,6 +64,10 @@ interface OfficeState extends OfficeSnapshot {
   menuOpen: boolean;
   hint: string | null;
   voiceOn: boolean;
+  soundOn: boolean;
+  timeOfDay: TimeOfDay;
+  theme: Theme;
+  agentPrefs: Record<string, AgentPref>;
   dashboardOpen: boolean;
   roster: number;
 
@@ -64,11 +92,24 @@ interface OfficeState extends OfficeSnapshot {
   setMenu(open: boolean): void;
   setHint(h: string | null): void;
   setVoice(on: boolean): void;
+  setSound(on: boolean): void;
+  setTimeOfDay(t: TimeOfDay): void;
+  setTheme(t: Theme): void;
+  setAgentPref(id: AgentId, patch: AgentPref): void;
   setDashboard(open: boolean): void;
 }
 
 const MAX_LOGS = 500;
 const MAX_MESSAGES = 400;
+
+function speakNotification(text: string) {
+  if (!('speechSynthesis' in window)) return;
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = 'tr-TR';
+  u.rate = 1.1;
+  u.volume = 0.7;
+  speechSynthesis.speak(u);
+}
 
 function speak(text: string, lang: Lang) {
   if (!('speechSynthesis' in window)) return;
@@ -101,8 +142,15 @@ export const useOffice = create<OfficeState>((set, get) => {
   };
 
   const start: SourceKind = IN_PLUGIN ? 'claude-code' : 'demo';
+  const prefs = loadPrefs();
   const adapter = makeAdapter(start);
   queueMicrotask(() => adapter.connect(ctx));
+  // Apply theme
+  document.documentElement.setAttribute('data-theme', prefs.theme);
+  // Request notification permission
+  if ('Notification' in window && Notification.permission === 'default') {
+    Notification.requestPermission();
+  }
 
   return {
     ...blank(),
@@ -127,10 +175,37 @@ export const useOffice = create<OfficeState>((set, get) => {
     menuOpen: false,
     hint: null,
     voiceOn: false,
+    soundOn: prefs.soundOn,
+    timeOfDay: prefs.timeOfDay,
+    theme: prefs.theme,
+    agentPrefs: prefs.agentPrefs,
     dashboardOpen: true,
     roster: 0,
 
     dispatch(ev) {
+      if (get().soundOn) {
+        if (ev.type === 'agent.patch' && ev.patch.status) {
+          const prevStatus = get().agents[ev.id]?.status;
+          if (ev.patch.status !== prevStatus) {
+            if (ev.patch.status === 'completed') { playTone('done'); if (get().voiceOn) speakNotification(`${get().agents[ev.id]?.name ?? ev.id} görevi tamamladı`); }
+            else if (ev.patch.status === 'error') { playTone('error'); if (get().voiceOn) speakNotification(`${get().agents[ev.id]?.name ?? ev.id} hata aldı`); }
+          }
+        } else if (ev.type === 'message' && ev.message.from !== 'user' && ev.message.from !== 'system') {
+          playTone('msg');
+        }
+      }
+      // Browser notifications
+      if (ev.type === 'agent.patch' && ev.patch.status) {
+        const prevStatus = get().agents[ev.id]?.status;
+        if (ev.patch.status !== prevStatus) {
+          const agentName = get().agents[ev.id]?.name ?? ev.id;
+          if (ev.patch.status === 'error' && Notification.permission === 'granted') {
+            new Notification('Ajan Hatası', { body: `${agentName} görevinde hata oluştu.`, icon: '/premium/favicon.ico' });
+          } else if (ev.patch.status === 'completed' && Notification.permission === 'granted') {
+            new Notification('Görev Tamamlandı', { body: `${agentName} görevini tamamladı.`, icon: '/premium/favicon.ico' });
+          }
+        }
+      }
       set((s) => {
         switch (ev.type) {
           case 'reset':
@@ -213,6 +288,14 @@ export const useOffice = create<OfficeState>((set, get) => {
     setMenu(open) { set({ menuOpen: open }); },
     setHint(h) { if (get().hint !== h) set({ hint: h }); },
     setVoice(on) { set({ voiceOn: on }); if (!on && 'speechSynthesis' in window) speechSynthesis.cancel(); },
+    setSound(on) { set({ soundOn: on }); savePrefs({ timeOfDay: get().timeOfDay, soundOn: on, agentPrefs: get().agentPrefs, theme: get().theme }); },
+    setTimeOfDay(t) { set({ timeOfDay: t }); savePrefs({ timeOfDay: t, soundOn: get().soundOn, agentPrefs: get().agentPrefs, theme: get().theme }); },
+    setTheme(t) { set({ theme: t }); document.documentElement.setAttribute('data-theme', t); savePrefs({ timeOfDay: get().timeOfDay, soundOn: get().soundOn, agentPrefs: get().agentPrefs, theme: t }); },
+    setAgentPref(id, patch) {
+      const next = { ...get().agentPrefs, [id]: { ...get().agentPrefs[id], ...patch } };
+      set({ agentPrefs: next });
+      savePrefs({ timeOfDay: get().timeOfDay, soundOn: get().soundOn, agentPrefs: next, theme: get().theme });
+    },
     setDashboard(open) { set({ dashboardOpen: open }); },
   };
 });

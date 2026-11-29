@@ -12,6 +12,35 @@
 }
 
 html, body, #root { height: 100%; }
+
+/* Mobile responsive */
+@media (max-width: 768px) {
+  .dashboard-panel { width: 100% !important; max-width: 100% !important; }
+  .agent-panel { width: 100% !important; max-width: 100% !important; }
+}
+
+/* Theme variants */
+html[data-theme="modern"] {
+  --color-ink: #e0e7ff;
+  --color-muted: #94a3b8;
+  --color-panel: rgb(30 41 59 / 0.9);
+  --color-line: rgb(148 163 184 / 0.15);
+  --color-accent: #a78bfa;
+}
+html[data-theme="minimal"] {
+  --color-ink: #f1f5f9;
+  --color-muted: #64748b;
+  --color-panel: rgb(15 23 42 / 0.7);
+  --color-line: rgb(255 255 255 / 0.05);
+  --color-accent: #38bdf8;
+}
+html[data-theme="cyber"] {
+  --color-ink: #00ff88;
+  --color-muted: #00cc66;
+  --color-panel: rgb(0 20 10 / 0.9);
+  --color-line: rgb(0 255 136 / 0.15);
+  --color-accent: #00ff88;
+}
 body { margin: 0; background: #07090f; color: var(--color-ink); font-family: var(--font-sans); overflow: hidden; -webkit-font-smoothing: antialiased; }
 
 .panel { background: var(--color-panel); border: 1px solid var(--color-line); backdrop-filter: blur(14px); border-radius: 16px; }
