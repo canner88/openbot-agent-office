@@ -5,6 +5,11 @@
 import { post, trim } from './common.mjs';
 import { severityOf, legacyLevel, maxSev } from './severity.mjs';
 import { ensureServer } from './ctl.mjs';
+import { fromCodex, fileMemo } from './codex.mjs';
+
+// `--codex` bilan chaqirilsa (hooks/codex.json), Codex CLI hodisalarini qabul qiladi.
+// stdout doim bo'sh qoladi: Codex SessionStart / UserPromptSubmit chiqishini modelga qo'shadi (token sarflanardi).
+const CODEX = process.argv.includes('--codex');
 
 const slimInput = (input) => {
   if (!input || typeof input !== 'object') return undefined;
@@ -33,6 +38,19 @@ process.stdin.on('end', async () => {
     if (hook === 'SessionStart' && process.env.AGENT_OFFICE_AUTOSTART !== '0') {
       const dir = process.env.CLAUDE_PROJECT_DIR || e.cwd || process.cwd();
       await ensureServer(dir, 1500);
+    }
+
+    if (CODEX) {
+      // Codex CLI: hodisalar ofis tushunadigan (Claude bilan bir xil) ko'rinishga o'giriladi
+      const evs = fromCodex(e, fileMemo());
+      for (const ev of evs) {
+        if (!ev.stderr) continue;
+        const s = severityOf(ev.stderr) ?? 'moderate';
+        ev.stderr_severity = s;
+        ev.stderr_level = legacyLevel(s);
+      }
+      if (evs.length) await post(evs);
+      return process.exit(0);
     }
 
     const ev = {

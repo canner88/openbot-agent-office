@@ -12,6 +12,7 @@ export default function Agent({ id }) {
   const a = useOffice((s) => s.agents[id]);
   const selected = useOffice((s) => s.selected === id);
   const lookAt = useOffice((s) => s.lookAt);
+  const codexSeen = useOffice((s) => s.codexSeen);
   const arrived = useOffice((s) => s.arrived);
   const toWorld = useOffice((s) => s.layout.toWorld);
   const lowLight = useOffice((s) => s.sky.lamps > 0.5);
@@ -135,6 +136,7 @@ export default function Agent({ id }) {
             <span className="dot" style={{ background: a.color }} />
             {a.name}
             {a.title && <span className="tag-role">{a.title}</span>}
+            {codexSeen && a.source && <span className={`tag-src ${a.source}`}>{a.source === 'codex' ? 'CODEX' : 'CLAUDE'}</span>}
             <span className="tag-state">· {STATE_LABEL(a.state)}</span>
             {a.errors > 0 && <span className="tag-err">{a.errors}</span>}
           </div>

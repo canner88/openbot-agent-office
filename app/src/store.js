@@ -73,6 +73,7 @@ export const useOffice = create((set, get) => ({
   mode: 'live',
   conn: 'off',
   selected: null,
+  codexSeen: false,
   focus: 0,
   team: initialTeam,
   director: null,
@@ -112,7 +113,7 @@ export const useOffice = create((set, get) => ({
   setMode: (mode) => {
     const L = get().layout;
     const painted = paintBoss(L, agentsFor(get().team, L, mode === 'live'), get().director);
-    set({ mode, ...painted, feed: [], services: {}, issues: {}, selected: null });
+    set({ mode, ...painted, feed: [], services: {}, issues: {}, selected: null, codexSeen: false });
   },
   setConn: (conn) => set({ conn }),
   setThemeMode: (themeMode) => set({ themeMode, timeOffsetH: 0 }),

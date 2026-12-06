@@ -4,15 +4,16 @@
 
 # Agent Office 3D
 
-**A Claude Code plugin that gives every sub-agent a desk in a 3D office.**
+**A Claude Code plugin (also for Codex CLI) that gives every sub-agent a desk in a 3D office.**
 Watch them work, see your containers fail, walk in and read their screens.
 
 ![Claude Code plugin](https://img.shields.io/badge/Claude_Code-plugin-e0a03a)
+![Codex CLI plugin](https://img.shields.io/badge/Codex_CLI-plugin-10a37f)
 ![Node 18+](https://img.shields.io/badge/node-18%2B-3b82c4)
 ![Windows · macOS · Linux](https://img.shields.io/badge/Windows%20·%20macOS%20·%20Linux-supported-2f9e64)
 ![License MIT](https://img.shields.io/badge/license-MIT-7c4dff)
 
-[Documentation](https://general009.github.io/Agent-Office/) · [Install](#install) · [O‘zbekcha](#ozbekcha)
+[Documentation](https://general009.github.io/Agent-Office/) · [Install](#install) · [Codex CLI](#use-with-codex-cli) · [O‘zbekcha](#ozbekcha)
 
 <img src="docs/office.png" alt="Top view of the 3D office with Manager, Flutter, Backend, QA, DevOps and ML rooms" width="100%">
 
@@ -25,6 +26,7 @@ Watch them work, see your containers fail, walk in and read their screens.
 - **Errors have a severity.** Every log line, failed tool call and container state is graded *minor*, *moderate*, *major* or *critical*. Agents, desks, monitors and lists take that colour, and from the level you choose the agent panics — red alarm light, siren on the server rack, a trip to the lounge. A line that repeats is grouped into one entry with a counter and raised one level.
 - **Stopped containers send agents to the lounge.** When a Docker container exits, crash-loops or turns unhealthy, its agent sits on the sofa until the service is back.
 - **Boss mode.** Press <kbd>B</kbd>, walk through the office in third person, stand at a desk and press <kbd>E</kbd> to read that agent's terminal.
+- **Claude Code and Codex in one office.** Run both on the same project and each agent wears a **CLAUDE** or **CODEX** tag, so you see which tool is doing what.
 - **The real sky.** Sunlight, sky colour and office lamps follow the actual sun at your location.
 
 <table>
@@ -77,6 +79,24 @@ node plugin/office/ctl.mjs start
 
 Open `http://127.0.0.1:4777`. **Simulation** mode runs a pretend team with staged errors and container crashes. Type `flutter` into the "+ xodim" field to watch a new room being built. Stop it with `node plugin/office/ctl.mjs stop`.
 
+## Use with Codex CLI
+
+The plugin also runs under OpenAI's [Codex CLI](https://developers.openai.com/codex), which has its own [hooks](https://developers.openai.com/codex/hooks) (on by default). You need Node.js 18 or newer here too.
+
+```bash
+codex plugin marketplace add GENERAL009/Agent-Office
+codex plugin add agent-office@agent-office
+```
+
+Then start `codex` in your project and open `/hooks` once: Codex skips plugin hooks until you review and trust them. The office server starts with the next session. Open `http://127.0.0.1:4777` and switch the panel to **Live**.
+
+- Shell commands and file edits appear as speech bubbles. When a command's last lines contain an error (`Error:`, `FAILED`, a stack trace…), the agent panics.
+- Sub-agents walk to their desks with the task they were given and back to the lounge when they finish. Custom agents in `.codex/agents/*.toml` get their own rooms, just like `.claude/agents/*.md`; sub-agents without a role use the **helper** room.
+- **Both at once.** Claude Code and Codex can work on the same project at the same time. Each session's calls stay with its own agents, and once Codex shows up every agent gets a **CLAUDE** or **CODEX** tag (the premium office too, with *LIVE · CLAUDE CODE + CODEX* in the top bar). A Claude-only office looks exactly as before.
+- The slash commands above are for Claude Code. In Codex, open the address yourself, or run `node <plugin folder>/office/ctl.mjs start --open`.
+- Codex does not run hooks for hosted tools such as web search, so those calls don't show up. Codex reports no exit code to hooks, so a failed command is recognised by its output.
+- Like with Claude, the office spends **no model tokens**: the hooks only post to the local server.
+
 ## Commands
 
 | Command | What it does |
@@ -121,6 +141,19 @@ Every desk's monitor shows its agent's latest log lines and turns red when the a
 ### Claude Code
 
 Hooks report prompts, tool calls and sub-agents: `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `SubagentStart`, `SubagentStop`, `Stop`, `StopFailure`, `SessionEnd`. The hook script waits at most about a second and always exits successfully, so Claude is never slowed down — even when the office is closed.
+
+### Codex CLI
+
+The same hook script runs under Codex with `--codex` (see [Use with Codex CLI](#use-with-codex-cli)). It listens to `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `SubagentStart`, `SubagentStop`, `Stop`, `Interrupt` and `SessionEnd`, and turns them into the same office events. It prints nothing, because Codex would add hook output to the model's context.
+
+| Codex | In the office |
+|---|---|
+| shell commands (`Bash`) | speech bubble with the command; an error in the last lines of output makes the agent panic |
+| file edits (`apply_patch`) | `Edit` / `Write` bubble with the file name |
+| MCP and other local tools | bubble with the tool name |
+| `spawn_agent`, then `SubagentStart` / `SubagentStop` | the sub-agent walks to its desk with its task, then back to the lounge |
+| `wait_agent`, `send_message` and the other agent-control tools | nothing (they are plumbing, not work) |
+| `Interrupt` | the manager stops |
 
 ### Docker
 
@@ -246,14 +279,15 @@ Add it to `containers` in `.agent-office.json`.
 ## How it works
 
 ```
-Claude Code hooks ──┐
-docker ps / logs ───┼──> plugin/office/server.mjs (127.0.0.1:4777) ──SSE──> 3D office in your browser
-run.mjs, log files ─┘
+Claude Code / Codex hooks ──┐
+docker ps / logs ───────────┼──> plugin/office/server.mjs (127.0.0.1:4777) ──SSE──> 3D office in your browser
+run.mjs, log files ─────────┘
 ```
 
 ```
 app/      React + Three.js (React Three Fiber) source of the office
-plugin/   the Claude Code plugin: hooks, agents, commands, server and the built UI
+plugin/   the plugin: hooks (Claude Code: hooks.json, Codex: codex.json), agents, commands, server and the built UI
+test/     tests for the Codex adapter
 docs/     documentation site (GitHub Pages) and screenshots
 ```
 
@@ -269,6 +303,7 @@ npm run build                       # writes the production interface to plugin/
 cd ../premium-app                   # the premium office (needs your converted models for anything but the UI)
 npm install && npm run build        # writes plugin/ui-premium — commit it
 claude plugin validate ../plugin
+node --test ../test/codex.test.mjs ../plugin/office/severity.test.mjs   # adapter and severity tests
 ```
 
 Load your working copy without a marketplace: `claude --plugin-dir ./plugin`.
@@ -279,7 +314,7 @@ To publish the documentation site, enable GitHub Pages: **Settings → Pages →
 
 ## O‘zbekcha
 
-Claude Code uchun plugin: har bir sub-agentning 3D ofisda o‘z stoli va xonasi bor.
+Claude Code (va Codex CLI) uchun plugin: har bir sub-agentning 3D ofisda o‘z stoli va xonasi bor.
 
 - **O‘rnatish:** Claude Code ichida `/plugin install agent-office --marketplace GENERAL009/Agent-Office`. Faqat Node.js 18+ kerak.
 - **Ochish:** `/agent-office:office` — ofisni brauzerda o‘zi ochadi, panelda **Live** ni tanlang. Port band bo‘lsa, server o‘zi keyingi bo‘sh portni oladi.
@@ -288,6 +323,7 @@ Claude Code uchun plugin: har bir sub-agentning 3D ofisda o‘z stoli va xonasi 
 - **Xatolik darajalari:** har bir xato *mayda* (sariq), *o‘rtacha* (olovrang), *katta* (qizil) yoki *kritik* (qonli qizil) deb baholanadi. Panelning **Xatolar** bo‘limida qaysi darajadan agent panika qilishi (qizil chiroq, sirena, dam olish xonasi), rang rejimi, ovoz va lentada nimani yashirish tanlanadi. Takrorlangan xato bitta qatorga guruhlanadi (×12) va bir daraja ko‘tariladi; 2 daqiqa takrorlanmasa asta pasayadi.
 - **Boshliq rejimi:** <kbd>B</kbd> — WASD bilan yurasiz, stol yonida <kbd>E</kbd> bosib agent terminalini o‘qiysiz.
 - **Osmon:** joylashuvingizdagi haqiqiy quyoshga qarab o‘zgaradi; panelda Kun yoki Tun tanlansa, joylashuv ishlatilmaydi.
+- **Codex CLI:** `codex plugin marketplace add GENERAL009/Agent-Office`, keyin `codex plugin add agent-office@agent-office`. Codex’da bir marta `/hooks` ni ochib, hook’larga ruxsat (trust) bering. Buyruqlar va fayl tahrirlari pufakda ko‘rinadi, sub-agentlar o‘z stoliga yuradi. Claude Code va Codex bir vaqtda ishlasa, har bir agent ustida **CLAUDE** yoki **CODEX** belgisi chiqadi. Model tokeni sarflanmaydi.
 - **Claude’siz sinash:** `node plugin/office/ctl.mjs start`, keyin brauzerda Simulyatsiya rejimi.
 
 ## License

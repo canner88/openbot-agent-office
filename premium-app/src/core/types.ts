@@ -43,6 +43,8 @@ export interface Agent extends AgentProfile {
   arrived?: boolean;
   /** Plugin mode: no role of the team sits here, so the seat is empty (not shown as an agent). */
   vacant?: boolean;
+  /** Plugin mode: which tool drives this agent. Set only once a Codex event has been seen. */
+  source?: 'claude' | 'codex';
 }
 
 export type TaskStatus = 'queued' | 'running' | 'completed' | 'error' | 'paused';

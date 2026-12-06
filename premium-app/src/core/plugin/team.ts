@@ -9,6 +9,21 @@ import { ensureBody } from '../../world/runtime';
 
 export interface TeamRole { id: string; name?: string; kind?: string; role?: string; openbotId?: string }
 
+// Stable role → person mapping from upstream 1.6.0 (CLAUDE / CODEX sessions share these seats).
+type G = 'f' | 'm';
+const hash = (s: string) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+const FIXED: Record<string, [string, G]> = {
+  manager: ['Michael', 'm'], backend: ['Emma', 'f'], frontend: ['Jake', 'm'], qa: ['Olivia', 'f'], devops: ['Ryan', 'm'],
+  mobile: ['Ava', 'f'], data: ['Ethan', 'm'], design: ['Sophia', 'f'], security: ['Noah', 'm'], docs: ['Grace', 'f'],
+};
+const POOL: [string, G][] = [
+  ['Lucas', 'm'], ['Mia', 'f'], ['Daniel', 'm'], ['Chloe', 'f'], ['Henry', 'm'], ['Lily', 'f'], ['Owen', 'm'], ['Zoe', 'f'], ['Caleb', 'm'], ['Nora', 'f'],
+];
+export function person(roleId: string): [string, G] {
+  const key = roleId.toLowerCase();
+  return FIXED[key] ?? POOL[hash(key) % POOL.length];
+}
+
 const SPECIAL: Record<string, string> = { devops: 'DevOps', ios: 'iOS', ml: 'ML', ai: 'AI', qa: 'QA', ui: 'UI', ux: 'UX', sre: 'SRE', api: 'API' };
 export const prettyRole = (id: string) => id.split(/[-_ ]/).map((w) => SPECIAL[w.toLowerCase()] ?? w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
 
@@ -57,11 +72,11 @@ export function applyTeam(team: TeamRole[]): AgentId[] {
   const boss = team.find(isBoss);
   const workers = team.filter((r) => r !== boss && r.id.toLowerCase() !== 'manager');
   Object.assign(PROFILES.manager, {
-    name: boss?.name || 'Director',
-    role: boss?.role || 'Director',
-    bio: 'Köşe ofis. Görevler bu ajana gider.',
+    name: boss?.name || person('manager')[0],
+    role: boss?.role || 'Manager',
+    bio: boss?.role || 'The main session (Claude Code or Codex): reads your prompt, plans and hands work to the team.',
   });
-  SEAT_MODEL.manager = 'SK_Chr_Boss_Male_01';
+  SEAT_MODEL.manager = person('manager')[1] === 'f' ? 'SK_Chr_Boss_Female_01' : 'SK_Chr_Boss_Male_01';
   if (boss?.openbotId) OPENBOT.set('manager', boss.openbotId);
   roleSeat.set('manager', 'manager');
   roleSeat.set('director', 'manager');

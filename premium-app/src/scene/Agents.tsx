@@ -214,6 +214,14 @@ function AgentFigure({ id }: { id: AgentId }) {
           <div className="flex items-center gap-1.5 whitespace-nowrap rounded-full border border-white/10 bg-slate-950/80 px-2.5 py-1 text-[12px] font-semibold text-white shadow">
             <span className="h-2 w-2 rounded-full" style={{ background: STATUS_COLOR[agent.status], boxShadow: `0 0 8px ${STATUS_COLOR[agent.status]}` }} />
             {agent.name}
+            {agent.source && (
+              <span
+                className="rounded px-1.5 text-[9px] font-extrabold tracking-[0.08em]"
+                style={agent.source === 'codex' ? { background: '#f4f4f5', color: '#0b0b0c' } : { background: '#d97757', color: '#fff' }}
+              >
+                {agent.source === 'codex' ? 'CODEX' : 'CLAUDE'}
+              </span>
+            )}
             <span className="font-normal text-slate-400">· {STATUS_LABEL[agent.status]}</span>
           </div>
           {taskTitle && (

@@ -9,6 +9,8 @@ jobs:
         with: { node-version: 22 }
       - name: Severity tests
         run: node --test plugin/office/severity.test.mjs
+      - name: Codex adapter tests
+        run: node --test test/codex.test.mjs
       - run: npm ci
         working-directory: app
       - run: npm run build

@@ -4,6 +4,13 @@ import { useOffice, type CameraPreset } from '../store/useOffice';
 import { VRMode } from './VRMode';
 import { SHOTS } from '../scene/shots';
 
+/** Which tools feed the live office: Claude Code, Codex, or both (agents carry `source` once Codex is seen). */
+const liveTools = (agents: Record<string, { source?: 'claude' | 'codex' }>) => {
+  const seen = new Set(Object.values(agents).map((a) => a.source));
+  if (!seen.has('codex')) return 'CLAUDE CODE';
+  return seen.has('claude') ? 'CLAUDE CODE + CODEX' : 'CODEX';
+};
+
 const PRESET_LABEL: Record<CameraPreset, string> = { overview: 'Genel bakış', workspace: 'Çalışma alanı', meeting: 'Toplantı odası', manager: 'Müdür odası', lounge: 'Dinlenme', kitchen: 'Mutfak', security: 'Siber güvenlik' };
 const SHOT_TR: Record<string, string> = {
   'Arrive and walk in': 'Gel ve içeri gir',
@@ -110,7 +117,7 @@ export function TopBar() {
         </div>
         {!s.adapter.isSimulated && (
           <span className="ml-1 rounded-md border border-emerald-400/40 bg-emerald-400/15 px-2 py-1 text-[11px] font-bold tracking-wide text-emerald-300">
-            CANLI · {s.liveStatus === 'open' ? 'bağlı' : s.liveStatus === 'error' ? 'ulaşılamıyor' : '…'}
+            CANLI · {liveTools(s.agents)} · {s.liveStatus === 'open' ? 'bağlı' : s.liveStatus === 'error' ? 'ulaşılamıyor' : '…'}
           </span>
         )}
       </div>

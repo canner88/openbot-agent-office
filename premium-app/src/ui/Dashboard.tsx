@@ -46,7 +46,7 @@ function TaskInput() {
     <Section title="Takıma yeni görev">
       <textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} disabled={!can}
         onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); go(); } }}
-        placeholder={can ? 'Örnek: modern bir e-ticaret sitesi kur.' : 'Canlı mod: görevi ajanın sohbetinden gönderin'}
+        placeholder={can ? 'Örnek: modern bir e-ticaret sitesi kur.' : 'Canlı mod: görevi terminaldeki Claude Code veya Codex ile ajana verin'}
         className="w-full resize-none rounded-lg border border-line bg-black/30 px-3 py-2 text-[13px] outline-none placeholder:text-muted/70 focus:border-accent/60" />
       <div className="mt-2 flex items-center gap-2">
         <Btn variant="primary" onClick={go} disabled={!text.trim() || busy || !can} title={busy ? 'Bir proje zaten sürüyor' : ''}>▶ Başlat</Btn>
