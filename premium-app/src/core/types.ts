@@ -45,6 +45,8 @@ export interface Agent extends AgentProfile {
   vacant?: boolean;
   /** Plugin mode: which tool drives this agent. Set only once a Codex event has been seen. */
   source?: 'claude' | 'codex';
+  /** Last observed activity timestamp (ms). */
+  lastActivity?: number;
 }
 
 export type TaskStatus = 'queued' | 'running' | 'completed' | 'error' | 'paused';

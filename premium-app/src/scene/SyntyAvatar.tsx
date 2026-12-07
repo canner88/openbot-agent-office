@@ -9,6 +9,7 @@ import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { Pose } from './Avatar';
 import { withPalette, PROPS_URL, type Palette } from './assets';
+import { DEBUG_AO, debugWindow } from './debug';
 
 // Mixamo clips retargeted to the Synty rig (tools/mixamo_to_synty.py). Optional: without the file,
 // characters fall back to the procedural poses below.
@@ -51,8 +52,8 @@ export const NAMES = {
 } as const;
 export type Key = keyof typeof NAMES;
 
-/** Seat height of the office chairs (Synty Chair_05/06). */
-const SEAT_H = 0.5;
+/** Approx seat surface height for Synty office chairs (Chair_05/06/08/10). Tuned so hips land on seat. */
+const SEAT_H = 0.46;
 
 export interface Rig {
   wrapper: THREE.Group;
@@ -93,6 +94,7 @@ export function buildRig(scene: THREE.Object3D, palette: Palette, props: THREE.O
     }
   });
   const wrapper = new THREE.Group();
+  wrapper.userData.aoAvatar = true;
   wrapper.add(root);
   wrapper.updateMatrixWorld(true);
   const bones = {} as Record<Key, THREE.Bone>;
@@ -135,7 +137,7 @@ export function buildRig(scene: THREE.Object3D, palette: Palette, props: THREE.O
 const e = new THREE.Euler(0, 0, 0, 'XYZ');
 const R = new THREE.Quaternion();
 
-export function SyntyAvatar({ model, pose, visible = true, palette = '01', wear = [] }: { model: string; pose: MutableRefObject<Pose>; visible?: boolean; palette?: Palette; wear?: Wearable[] }) {
+export function SyntyAvatar({ model, pose, visible = true, palette = '01', wear = [], debugId }: { model: string; pose: MutableRefObject<Pose>; visible?: boolean; palette?: Palette; wear?: Wearable[]; debugId?: string }) {
   const gltf = useGLTF(`/models/${model}.gltf`);
   const props = useGLTF(PROPS_URL).scene;
   const wearKey = wear.join();
@@ -168,11 +170,18 @@ export function SyntyAvatar({ model, pose, visible = true, palette = '01', wear 
     const dt = Math.min(dtRaw, 0.05);
     const p = pose.current;
     phase.current += dt;
+    const report = (role: string) => {
+      if (!DEBUG_AO || !debugId) return;
+      const w = debugWindow()!;
+      rig.wrapper.updateMatrixWorld(true);
+      const pelvisY = rig.bones.pelvis.getWorldPosition(new THREE.Vector3()).y;
+      (w.__aoPose ??= {})[debugId] = { pelvisY, seatY: 0, wrapperY: rig.wrapper.position.y, role, mode: p.mode };
+    };
     if (anim) {
       // Mixamo clips: pick one for the pose and cross-fade.
       const a = anim.actions;
-      const role: ClipRole = p.mode === 'type' ? 'type'
-        : p.mode === 'sit' ? (p.talking && a.sitTalk ? 'sitTalk' : 'sit')
+      // The shipped type clip stands. Desk work stays on the sit clip so the hips stay on the chair.
+      const role: ClipRole = (p.mode === 'sit' || p.mode === 'type') ? (p.talking && a.sitTalk ? 'sitTalk' : (a.sit ? 'sit' : 'type'))
         : p.mode === 'walk' ? 'walk'
         : p.mode === 'run' ? (a.run ? 'run' : 'walk')
         : p.mode === 'air' ? (a.jump ? 'jump' : 'idle')
@@ -187,6 +196,7 @@ export function SyntyAvatar({ model, pose, visible = true, palette = '01', wear 
       }
       rig.wrapper.position.y = 0;
       anim.mixer.update(dt);
+      report(role);
       return;
     }
     const b = blend.current;
@@ -235,6 +245,7 @@ export function SyntyAvatar({ model, pose, visible = true, palette = '01', wear 
     // Head: nods while talking, looks down at the keyboard while typing.
     set('neck', 0.05 * b.type);
     set('head', 0.08 * b.type + b.talk * Math.sin(ph * 1.9) * 0.06, b.talk * Math.sin(ph * 0.7) * 0.15);
+    report(p.mode);
   });
 
   return <primitive object={rig.wrapper} visible={visible} />;

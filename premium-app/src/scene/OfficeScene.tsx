@@ -52,6 +52,36 @@ function ShadowRoof() {
   );
 }
 
+/**
+ * Automated visual checks (?debug=1): lets a headless browser measure the surface under a seat
+ * (chair pan vs floor) without exposing anything in the normal UI.
+ */
+function DebugBridge() {
+  const scene = useThree((s) => s.scene);
+  useEffect(() => {
+    if (!new URLSearchParams(location.search).has('debug')) return;
+    const w = window as unknown as {
+      __aoSeatY?: (x: number, z: number, from?: number) => { y: number; name: string }[];
+      __aoScene?: unknown;
+    };
+    const ray = new THREE.Raycaster();
+    w.__aoSeatY = (x, z, from = 1.3) => {
+      ray.set(new THREE.Vector3(x, from, z), new THREE.Vector3(0, -1, 0));
+      ray.far = 3;
+      const hits = ray.intersectObjects(scene.children, true).filter((h) => {
+        for (let o: THREE.Object3D | null = h.object; o; o = o.parent) {
+          if (o.userData?.aoAvatar || o.visible === false) return false;
+        }
+        return true;
+      });
+      return hits.slice(0, 4).map((h) => ({ y: Math.round(h.point.y * 1000) / 1000, name: h.object.name || h.object.type }));
+    };
+    w.__aoScene = scene;
+    return () => { delete w.__aoSeatY; delete w.__aoScene; };
+  }, [scene]);
+  return null;
+}
+
 export function OfficeScene() {
   const select = useOffice((s) => s.select);
   const mode = useOffice((s) => s.mode);
@@ -99,7 +129,7 @@ export function OfficeScene() {
         <pointLight key={k} position={[x, 2.7, z]} intensity={inside ? insideIntensity(i, 2.7) : i} distance={inside ? d * INSIDE.reach : d} decay={inside ? INSIDE.decay : 2} color="#ffcf98" />
       ))}
 
-      <Environment resolution={256} frames={1}>
+      <Environment resolution={512} frames={1} background={false}>
         <Lightformer form="rect" intensity={0.7} color="#ffd9b0" position={[0, 6, 0]} rotation-x={Math.PI / 2} scale={[20, 10, 1]} />
         <Lightformer form="rect" intensity={0.4} color="#ffb47a" position={[-12, 3, 0]} rotation-y={Math.PI / 2} scale={[10, 4, 1]} />
         <Lightformer form="rect" intensity={0.3} color="#7f95d6" position={[12, 3, 0]} rotation-y={-Math.PI / 2} scale={[10, 4, 1]} />
@@ -118,6 +148,7 @@ export function OfficeScene() {
       {PERF_SHOT && <PerfProbe />}
 
       <StaticShadows />
+      <DebugBridge />
       <EffectComposer multisampling={1}>
         {/* at eye level a 1.1 m occlusion radius turns every corner brown, so inside it is tighter and lighter */}
         <N8AO aoRadius={inside ? INSIDE.ao.radius : 1.1} intensity={inside ? INSIDE.ao.intensity : 2.6} distanceFalloff={1.2} color="#3a2414" halfRes quality="medium" />

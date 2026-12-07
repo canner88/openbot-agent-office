@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { useOffice, selectProject } from '../store/useOffice';
 import { AGENT_IDS } from '../core/types';
 import { PROFILES } from '../core/agents';
@@ -13,25 +13,21 @@ import { TrainingMode } from './TrainingMode';
 import { AnalyticsExport } from './AnalyticsExport';
 import { SlackDiscordPanel } from './SlackDiscordPanel';
 import { TaskScheduler } from './TaskScheduler';
-import { VoiceProfiles } from './VoiceProfiles';
-import { AgentMarketplace } from './AgentMarketplace';
-import { CollaborationPanel } from './CollaborationPanel';
-import { OfficeMapEditor } from './OfficeMapEditor';
 import { KanbanBoard } from './KanbanBoard';
 import { TaskTemplates } from './TaskTemplates';
 import { AgentMood } from './AgentMood';
 import { LogStreamer } from './LogStreamer';
-import { AgentCompare } from './AgentCompare';
 import { AutoAssign } from './AutoAssign';
-import { AmbientSounds } from './AmbientSounds';
-import { GroupChat } from './GroupChat';
-import { CameraPaths } from './CameraPaths';
-import { AvatarCustomization } from './AvatarCustomization';
-import { TaskDependencyGraph } from './TaskDependencyGraph';
-import { AgentTimeline } from './AgentTimeline';
 import { NotificationCenter } from './NotificationCenter';
+import { NotificationRules } from './NotificationRules';
 import { Minimap } from './Minimap';
+import { AgentEnergyLevel } from './AgentEnergyLevel';
+import { TaskReminders } from './TaskReminders';
 import { CharacterCreator } from './CharacterCreator';
+import { SwarmPanel } from './SwarmPanel';
+import { BridgeHealthPanel } from './BridgeHealthPanel';
+import { TaskFlowPanel } from './TaskFlowPanel';
+import { TaskHistoryPanel } from './TaskHistoryPanel';
 
 const EXAMPLES = ['Modern bir e-ticaret sitesi kur.', 'Grafikli bir yönetim paneli yap', 'Bir kahve markası için açılış sayfası'];
 
@@ -105,12 +101,62 @@ function AgentActivity() {
   const tasks = useOffice((s) => s.tasks);
   const select = useOffice((s) => s.select);
   const selected = useOffice((s) => s.selectedId);
+  const [q, setQ] = useState('');
+  const [filter, setFilter] = useState<'all' | 'active' | 'error' | 'idle'>('all');
+
+  const list = AGENT_IDS.filter((id) => agents[id] && !agents[id].vacant).filter((id) => {
+    const a = agents[id];
+    if (filter === 'active') return ['working', 'thinking', 'paused'].includes(a.status);
+    if (filter === 'error') return a.status === 'error';
+    if (filter === 'idle') return a.status === 'idle' || a.status === 'completed';
+    return true;
+  }).filter((id) => {
+    if (!q.trim()) return true;
+    const a = agents[id];
+    const t = a.currentTaskId ? tasks[a.currentTaskId] : undefined;
+    const hay = `${a.name} ${a.role} ${t?.title ?? ''}`.toLowerCase();
+    return hay.includes(q.toLowerCase());
+  });
+
+  const counts = {
+    all: AGENT_IDS.filter((id) => agents[id] && !agents[id].vacant).length,
+    active: AGENT_IDS.filter((id) => agents[id] && !agents[id].vacant && ['working', 'thinking', 'paused'].includes(agents[id].status)).length,
+    error: AGENT_IDS.filter((id) => agents[id] && !agents[id].vacant && agents[id].status === 'error').length,
+    idle: AGENT_IDS.filter((id) => agents[id] && !agents[id].vacant && ['idle', 'completed'].includes(agents[id].status)).length,
+  };
+
   return (
-    <Section title="Ajan hareketleri">
+    <Section title="Ajan hareketleri" right={<span className="text-[11px] text-muted">{list.length}/{counts.all}</span>}>
+      <div className="mb-2 flex flex-col gap-1.5">
+        <input
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder="Ajan veya görev ara..."
+          className="w-full rounded-lg border border-line bg-black/30 px-2.5 py-1.5 text-[12px] outline-none placeholder:text-muted/70 focus:border-accent/60"
+        />
+        <div className="flex flex-wrap gap-1">
+          {([
+            ['all', 'Tümü'],
+            ['active', 'Çalışan'],
+            ['error', 'Hatalı'],
+            ['idle', 'Boşta'],
+          ] as const).map(([k, label]) => (
+            <button
+              key={k}
+              onClick={() => setFilter(k)}
+              className={`rounded-md px-2 py-1 text-[10.5px] font-semibold ${filter === k ? 'bg-accent text-slate-950' : 'bg-white/5 text-muted hover:bg-white/10'}`}
+            >
+              {label} {counts[k]}
+            </button>
+          ))}
+        </div>
+      </div>
       <div className="flex flex-col gap-1">
-        {AGENT_IDS.filter((id) => agents[id] && !agents[id].vacant).map((id) => {
+        {list.length === 0 && <p className="text-[12px] text-muted">Filtreye uyan ajan yok.</p>}
+        {list.map((id) => {
           const a = agents[id];
           const t = a.currentTaskId ? tasks[a.currentTaskId] : undefined;
+          const last = a.lastActivity ? new Date(a.lastActivity).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : null;
           return (
             <button key={id} onClick={() => select(id)}
               className={`flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition hover:bg-white/6 ${selected === id ? 'bg-white/8' : ''}`}>
@@ -122,6 +168,7 @@ function AgentActivity() {
                 </div>
                 <div className="mt-1 flex items-center gap-2">
                   <span className={`truncate text-[11px] ${a.status === 'error' ? 'text-red-300' : 'text-muted'}`}>{t ? t.title : a.place === 'meeting' ? 'Toplantı odasında' : a.place === 'coffee' ? 'Kahve molası' : a.place === 'security' ? 'Siber güvenlikte' : '—'}</span>
+                  {last && <span className="shrink-0 text-[10px] text-muted/70">{last}</span>}
                 </div>
                 {t && <div className="mt-1"><Progress value={t.progress} color={a.color} h={4} /></div>}
               </div>
@@ -187,99 +234,126 @@ function RecentLog() {
   );
 }
 
-export function Dashboard() {
+function Group({ title, children, defaultOpen = false }: { title: string; children: ReactNode; defaultOpen?: boolean }) {
+  const [open, setOpen] = useState(defaultOpen);
   return (
-    <div className="scroll-thin pointer-events-auto flex h-full w-[340px] flex-col gap-2 overflow-y-auto pb-3 pr-1">
+    <section className="panel overflow-hidden">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="flex w-full items-center justify-between px-3 py-2 text-left hover:bg-white/5"
+      >
+        <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">{title}</span>
+        <span className="text-[11px] text-muted">{open ? '−' : '+'}</span>
+      </button>
+      {open && <div className="border-t border-line px-3 py-2.5">{children}</div>}
+    </section>
+  );
+}
+
+export function Dashboard() {
+  const [tab, setTab] = useState<'genel' | 'gorev' | 'izle'>('genel');
+  return (
+    <div className="scroll-thin pointer-events-auto flex h-full w-[360px] flex-col gap-2 overflow-y-auto pb-3 pr-1">
+      <div className="panel p-1.5 sticky top-0 z-10 backdrop-blur">
+        <div className="grid grid-cols-3 gap-1">
+          {([
+            ['genel', 'Genel'],
+            ['gorev', 'Görev'],
+            ['izle', 'İzle'],
+          ] as const).map(([id, label]) => (
+            <button
+              key={id}
+              onClick={() => setTab(id)}
+              className={`rounded-lg px-2 py-1.5 text-[12px] font-semibold transition ${tab === id ? 'bg-accent text-slate-950' : 'text-muted hover:bg-white/8 hover:text-ink'}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
       <Stats />
-      <StatsPanel />
-      <Section title="Takımlar">
-        <TeamPanel />
-      </Section>
-      <TaskInput />
-      <Section title="Yeniden Oynatma">
-        <ReplayPanel />
-      </Section>
-      <Section title="Webhook Entegrasyonu">
-        <WebhookPanel />
-      </Section>
-      <Section title="Özel Ajan Rolleri">
-        <CustomRolesPanel />
-      </Section>
-      <Section title="Performans Dashboard">
-        <PerformanceDashboard />
-      </Section>
-      <Section title="Eğitim Modu">
-        <TrainingMode />
-      </Section>
-      <Section title="Analitik Dışa Aktarma">
-        <AnalyticsExport />
-      </Section>
-      <Section title="Slack/Discord Entegrasyonu">
-        <SlackDiscordPanel />
-      </Section>
-      <Section title="Görev Zamanlayıcı">
-        <TaskScheduler />
-      </Section>
-      <Section title="Ses Profilleri">
-        <VoiceProfiles />
-      </Section>
-      <Section title="Ajan Marketplace">
-        <AgentMarketplace />
-      </Section>
-      <Section title="Gerçek Zamanlı İşbirliği">
-        <CollaborationPanel />
-      </Section>
-      <Section title="Ofis Haritası Editörü">
-        <OfficeMapEditor />
-      </Section>
-      <Section title="Kanban Görev Tahtası">
-        <KanbanBoard />
-      </Section>
-      <Section title="Görev Şablonları">
-        <TaskTemplates />
-      </Section>
-      <Section title="Ajan Ruh Hali">
-        <AgentMood />
-      </Section>
-      <Section title="Gerçek Zamanlı Log">
-        <LogStreamer />
-      </Section>
-      <Section title="Ajan Karşılaştırma">
-        <AgentCompare />
-      </Section>
-      <Section title="Otomatik Ajan Atama">
-        <AutoAssign />
-      </Section>
-      <Section title="Ortam Sesleri">
-        <AmbientSounds />
-      </Section>
-      <Section title="Grup Sohbeti">
-        <GroupChat />
-      </Section>
-      <Section title="Kamera Yolları">
-        <CameraPaths />
-      </Section>
-      <Section title="Avatar Özelleştirme">
-        <AvatarCustomization />
-      </Section>
-      <Section title="Görev Bağımlılık Grafiği">
-        <TaskDependencyGraph />
-      </Section>
-      <Section title="Ajan Zaman Çizelgesi">
-        <AgentTimeline />
-      </Section>
-      <Section title="Bildirim Merkezi">
-        <NotificationCenter />
-      </Section>
-      <Section title="Ofis Mini Haritası">
-        <Minimap />
-      </Section>
-      <Section title="Karakter Yaratma">
-        <CharacterCreator />
-      </Section>
-      <AgentActivity />
-      <Timeline />
-      <RecentLog />
+
+      {tab === 'genel' && (
+        <>
+          <SwarmPanel />
+          <TaskFlowPanel />
+          <BridgeHealthPanel />
+          <TaskInput />
+          <AgentActivity />
+          <Group title="Takım & Performans">
+            <div className="flex flex-col gap-3">
+              <TeamPanel />
+              <div className="border-t border-line pt-3"><StatsPanel /></div>
+              <div className="border-t border-line pt-3"><PerformanceDashboard /></div>
+            </div>
+          </Group>
+          <Group title="Karakter & Harita">
+            <div className="flex flex-col gap-3">
+              <CharacterCreator />
+              <div className="border-t border-line pt-3"><Minimap /></div>
+            </div>
+          </Group>
+        </>
+      )}
+
+      {tab === 'gorev' && (
+        <>
+          <Group title="Görev Yönetimi" defaultOpen>
+            <div className="flex flex-col gap-3">
+              <TaskTemplates />
+              <div className="border-t border-line pt-3"><TaskScheduler /></div>
+              <div className="border-t border-line pt-3"><AutoAssign /></div>
+              <div className="border-t border-line pt-3"><TaskReminders /></div>
+            </div>
+          </Group>
+          <Group title="Tahta & Zaman Çizelgesi">
+            <div className="flex flex-col gap-3">
+              <KanbanBoard />
+              <div className="border-t border-line pt-3"><Timeline /></div>
+            </div>
+          </Group>
+          <TaskHistoryPanel />
+          <Group title="Eğitim & Replay">
+            <div className="flex flex-col gap-3">
+              <TrainingMode />
+              <div className="border-t border-line pt-3"><ReplayPanel /></div>
+            </div>
+          </Group>
+        </>
+      )}
+
+      {tab === 'izle' && (
+        <>
+          <Group title="Bildirimler" defaultOpen>
+            <div className="flex flex-col gap-3">
+              <NotificationCenter />
+              <div className="border-t border-line pt-3"><NotificationRules /></div>
+            </div>
+          </Group>
+          <Group title="Canlı Akışlar">
+            <div className="flex flex-col gap-3">
+              <LogStreamer />
+              <div className="border-t border-line pt-3"><RecentLog /></div>
+            </div>
+          </Group>
+          <Group title="Analitik & Dışa Aktarma">
+            <div className="flex flex-col gap-3">
+              <AnalyticsExport />
+              <div className="border-t border-line pt-3"><AgentMood /></div>
+              <div className="border-t border-line pt-3"><AgentEnergyLevel /></div>
+            </div>
+          </Group>
+          <Group title="Entegrasyonlar">
+            <div className="flex flex-col gap-3">
+              <WebhookPanel />
+              <div className="border-t border-line pt-3"><SlackDiscordPanel /></div>
+              <div className="border-t border-line pt-3"><CustomRolesPanel /></div>
+            </div>
+          </Group>
+        </>
+      )}
     </div>
   );
 }

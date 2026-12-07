@@ -141,8 +141,20 @@ function getMetrics(id) {
   return metrics.get(id);
 }
 
-// Auto-retry config
-const MAX_RETRIES = 3;
+// Auto-retry config (disabled by default to avoid spamming agents/chats)
+const CONTROL_FILE = path.join(PROJECT, '.bridge-control.json');
+function readControl() {
+  try { return JSON.parse(fs.readFileSync(CONTROL_FILE, 'utf8')); } catch { return {}; }
+}
+let control = readControl();
+let controlAt = 0;
+const maxRetries = () => {
+  const now = Date.now();
+  if (now - controlAt > 3000) { control = readControl(); controlAt = now; }
+  const v = control.autoRetryMax;
+  if (Number.isFinite(Number(v))) return Math.max(0, Number(v));
+  return Math.max(0, Number(process.env.OFFICE_AUTO_RETRY_MAX ?? 0));
+};
 const RETRY_COOLDOWN_MS = 30000; // 30 seconds
 const retryTimers = new Map();
 
@@ -175,12 +187,13 @@ async function tick() {
     if (a.status === 'error') m.errors++;
 
     // Auto-retry: if agent errored and hasn't exceeded max retries
-    if (a.status === 'error' && m.retries < MAX_RETRIES) {
+    const MAX_RETRIES = maxRetries();
+    if (MAX_RETRIES > 0 && a.status === 'error' && m.retries < MAX_RETRIES) {
       if (!retryTimers.has(a.id)) {
         const timer = setTimeout(async () => {
           try {
             const root = path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'OpenBot', 'automation');
-            const url = fs.readFileSync(path.join(root, 'url'), 'utf8').trim().replace(/\\/$/, '');
+            const url = fs.readFileSync(path.join(root, 'url'), 'utf8').trim().replace(/\/$/, '');
             const token = fs.readFileSync(path.join(root, 'token'), 'utf8').trim();
             if (url && token) {
               await fetch(`${url}/v1/agents/${encodeURIComponent(a.openbotId)}/messages`, {

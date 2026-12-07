@@ -116,8 +116,9 @@ export function TopBar() {
           <div className="flex items-center gap-1.5 text-[11px] text-muted"><span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />{Object.values(s.agents).filter((a) => !a.vacant).length} ajan çevrimiçi</div>
         </div>
         {!s.adapter.isSimulated && (
-          <span className="ml-1 rounded-md border border-emerald-400/40 bg-emerald-400/15 px-2 py-1 text-[11px] font-bold tracking-wide text-emerald-300">
+          <span className={`ml-1 rounded-md border px-2 py-1 text-[11px] font-bold tracking-wide ${s.liveStatus === 'open' ? 'border-emerald-400/40 bg-emerald-400/15 text-emerald-300' : s.liveStatus === 'error' ? 'border-red-400/40 bg-red-400/15 text-red-300' : 'border-amber-400/40 bg-amber-400/15 text-amber-200'}`}>
             CANLI · {liveTools(s.agents)} · {s.liveStatus === 'open' ? 'bağlı' : s.liveStatus === 'error' ? 'ulaşılamıyor' : '…'}
+            {s.lastSyncAt ? ` · ${new Date(s.lastSyncAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}` : ''}
           </span>
         )}
       </div>

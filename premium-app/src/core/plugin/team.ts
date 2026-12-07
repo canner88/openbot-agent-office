@@ -6,6 +6,8 @@ import { setAgentIds, type AgentId } from '../types';
 import { PROFILES } from '../agents';
 import { assignDesks } from '../../world/layout';
 import { ensureBody } from '../../world/runtime';
+import type { Palette } from '../../scene/assets';
+import type { Wearable } from '../../scene/SyntyAvatar';
 
 export interface TeamRole { id: string; name?: string; kind?: string; role?: string; openbotId?: string }
 
@@ -37,6 +39,7 @@ const CAST = [
   'SK_Chr_Developer_Male_01', 'SK_Chr_Developer_Female_01', 'SK_Chr_Developer_Male_02', 'SK_Chr_Developer_Female_02',
   'SK_Chr_Business_Male_01', 'SK_Chr_Business_Female_01', 'SK_Chr_Business_Male_02', 'SK_Chr_Business_Female_02',
   'SK_Chr_Business_Male_03', 'SK_Chr_Business_Female_03', 'SK_Chr_Business_Male_04', 'SK_Chr_Business_Female_04',
+  'SK_Chr_Developer_Male_02',
 ];
 
 /** Synty character per seat; changed when the team arrives. */
@@ -46,6 +49,23 @@ export const SEAT_MODEL: Record<string, string> = {
   developer: 'SK_Chr_Developer_Male_01',
   designer: 'SK_Chr_Developer_Female_01',
   qa: 'SK_Chr_Developer_Male_02',
+};
+
+/** Visual variety per seat (palette + wearable props). */
+export const SEAT_PALETTE: Record<string, Palette> = {
+  manager: '01',
+  research: '02',
+  developer: '03',
+  designer: '04',
+  qa: '02B',
+};
+
+export const SEAT_WEAR: Record<string, Wearable[]> = {
+  manager: ['Nametag', 'Identity'],
+  research: ['Nametag', 'Pens'],
+  developer: ['Nametag', 'Headset'],
+  designer: ['Nametag', 'Earpiece'],
+  qa: ['Nametag', 'Pens'],
 };
 
 /** OpenBot agent id for a seat. The director uses the manager seat. */
@@ -81,10 +101,20 @@ export function applyTeam(team: TeamRole[]): AgentId[] {
   roleSeat.set('manager', 'manager');
   roleSeat.set('director', 'manager');
   const ids = ['manager'];
+  const PALETTES: Palette[] = ['01','02','03','04','01B','02B','03B','04B','01C','02C','03C','04C'];
+  const WEARS: Wearable[][] = [
+    ['Nametag'],
+    ['Nametag', 'Pens'],
+    ['Nametag', 'Headset'],
+    ['Nametag', 'Earpiece'],
+    ['Nametag', 'Identity'],
+  ];
   workers.forEach((r, i) => {
     const id = r.id.toLowerCase();
     ids.push(id);
     roleSeat.set(id, id);
+    const kind = (r.kind || '').toLowerCase();
+    const roleText = (r.role || '').toLowerCase();
     PROFILES[id] = {
       id,
       name: r.name || prettyRole(id),
@@ -93,6 +123,20 @@ export function applyTeam(team: TeamRole[]): AgentId[] {
       bio: r.role || '',
     };
     SEAT_MODEL[id] = CAST[i % CAST.length];
+    SEAT_PALETTE[id] = PALETTES[i % PALETTES.length];
+    const wear: Wearable[] =
+      kind.includes('qa') || roleText.includes('test')
+        ? ['Nametag', 'Headset']
+        : kind.includes('design') || roleText.includes('design')
+          ? ['Nametag', 'Earpiece']
+          : kind.includes('data') || kind.includes('research') || roleText.includes('research')
+            ? ['Nametag', 'Pens']
+            : kind.includes('security') || kind.includes('devops') || roleText.includes('security') || roleText.includes('devops')
+              ? ['Nametag', 'Identity']
+              : kind.includes('backend') || kind.includes('frontend') || kind.includes('mobile') || roleText.includes('develop')
+                ? (i % 2 === 0 ? ['Nametag', 'Headset'] : ['Nametag'])
+                : (WEARS[i % WEARS.length] ?? ['Nametag']);
+    SEAT_WEAR[id] = wear;
     if (r.openbotId) OPENBOT.set(id, r.openbotId);
   });
   setAgentIds(ids);

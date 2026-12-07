@@ -45,6 +45,7 @@ interface OfficeState extends OfficeSnapshot {
   adapter: AgentDataAdapter;
   source: SourceKind;
   liveStatus: 'connecting' | 'open' | 'error' | null;
+  lastSyncAt: number | null;
   speed: number;
   running: boolean;
 
@@ -137,7 +138,7 @@ export const useOffice = create<OfficeState>((set, get) => {
   const makeAdapter = (kind: SourceKind): AgentDataAdapter => {
     if (kind === 'demo') return new SimulationAdapter();
     const live = new PluginAdapter();
-    live.onStatus = (st) => set({ liveStatus: st });
+    live.onStatus = (st) => set({ liveStatus: st, lastSyncAt: st === 'open' ? Date.now() : get().lastSyncAt });
     return live;
   };
 
@@ -158,6 +159,7 @@ export const useOffice = create<OfficeState>((set, get) => {
     adapter,
     source: start,
     liveStatus: IN_PLUGIN ? 'connecting' : null,
+    lastSyncAt: null,
     speed: 1,
     running: true,
     mode: 'overview',
@@ -206,28 +208,39 @@ export const useOffice = create<OfficeState>((set, get) => {
           }
         }
       }
+      if (ev.type !== 'reset') set({ lastSyncAt: Date.now() });
       set((s) => {
         switch (ev.type) {
           case 'reset':
             return { ...blank() };
           case 'roster':
-            return { roster: s.roster + 1 };
+            return { roster: s.roster + 1, lastSyncAt: Date.now() };
           case 'agent.patch': {
             const prev = s.agents[ev.id] ?? {
               id: ev.id, name: ev.id, role: '', color: '#3b82f6', bio: '',
               status: 'idle' as const, currentTaskId: null, place: 'desk' as const, speaking: false, arrived: true, vacant: false,
             };
-            const next: Agent = { ...prev, ...ev.patch };
+            const next: Agent = { ...prev, ...ev.patch, lastActivity: Date.now() };
             return { agents: { ...s.agents, [ev.id]: next } };
           }
           case 'task.upsert':
             return { tasks: { ...s.tasks, [ev.task.id]: ev.task } };
           case 'project.upsert':
             return { projects: { ...s.projects, [ev.project.id]: ev.project }, activeProjectId: ev.project.id };
-          case 'message':
-            return { messages: [...s.messages, ev.message].slice(-MAX_MESSAGES) };
-          case 'log':
-            return { logs: [...s.logs, ev.entry].slice(-MAX_LOGS) };
+          case 'message': {
+            const from = ev.message.from;
+            const agents = from !== 'user' && from !== 'system' && s.agents[from]
+              ? { ...s.agents, [from]: { ...s.agents[from], lastActivity: Date.now() } }
+              : s.agents;
+            return { agents, messages: [...s.messages, ev.message].slice(-MAX_MESSAGES) };
+          }
+          case 'log': {
+            const id = ev.entry.agentId;
+            const agents = s.agents[id]
+              ? { ...s.agents, [id]: { ...s.agents[id], lastActivity: Date.now() } }
+              : s.agents;
+            return { agents, logs: [...s.logs, ev.entry].slice(-MAX_LOGS) };
+          }
         }
       });
     },
@@ -237,7 +250,7 @@ export const useOffice = create<OfficeState>((set, get) => {
       if (kind === s.source) return;
       s.adapter.disconnect();
       const next = makeAdapter(kind);
-      set({ adapter: next, source: kind, liveStatus: kind === 'demo' ? null : 'connecting', chatWith: null });
+      set({ adapter: next, source: kind, liveStatus: kind === 'demo' ? null : 'connecting', lastSyncAt: null, chatWith: null });
       next.connect(ctx);
       next.setSpeed?.(s.speed);
     },

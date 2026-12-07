@@ -1,6 +1,7 @@
-import { useEffect } from 'react';
+import { Suspense, lazy, useEffect } from 'react';
 import { AnimatePresence } from 'motion/react';
-import { OfficeScene } from './scene/OfficeScene';
+
+const OfficeScene = lazy(() => import('./scene/OfficeScene').then((m) => ({ default: m.OfficeScene })));
 import { RENDER } from './scene/RenderController';
 import { useOffice } from './store/useOffice';
 import { TopBar } from './ui/TopBar';
@@ -11,6 +12,11 @@ import { ChatWindow } from './ui/ChatWindow';
 import { AssignModal, ManagerModal, MeetingModal, WhiteboardModal } from './ui/Modals';
 import { LifeHud, PauseMenu } from './ui/LifeHud';
 import { VoiceCommand } from './ui/VoiceCommand';
+import { ScreenshotCapture } from './ui/ScreenshotCapture';
+import { AudioAlerts } from './ui/AudioAlerts';
+import { KeyboardShortcuts } from './ui/KeyboardShortcuts';
+import { ThemeToggle } from './ui/ThemeToggle';
+import { OfficeStatsWidget } from './ui/OfficeStatsWidget';
 
 export default function App() {
   const mode = useOffice((s) => s.mode);
@@ -48,12 +54,14 @@ export default function App() {
   // Render mode (video frames for ep7): just the 3D scene, or with ui=life the walk-in HUD and chat as well.
   // ui=full: the whole interface stays on screen while shots play (for recording the live panels)
   if (RENDER && RENDER.ui !== 'full') {
-    if (RENDER.ui !== 'life') return <OfficeScene />;
+    if (RENDER.ui !== 'life') return <Suspense fallback={null}><OfficeScene /></Suspense>;
     return (
       <div className="relative h-full w-full">
-        <div className="absolute inset-0"><OfficeScene /></div>
+        <div className="absolute inset-0"><Suspense fallback={null}><OfficeScene /></Suspense></div>
         {mode === 'life' && <LifeHud />}
         {mode === 'life' && <VoiceCommand />}
+        <KeyboardShortcuts />
+        <OfficeStatsWidget />
         <div className="pointer-events-none fixed bottom-20 left-1/2 z-30 -translate-x-1/2">
           <AnimatePresence>{chatWith && <ChatWindow key={chatWith} id={chatWith} />}</AnimatePresence>
         </div>
@@ -64,15 +72,20 @@ export default function App() {
   return (
     <div className="relative h-full w-full">
       <div className="absolute inset-0">
-        <OfficeScene />
+        <Suspense fallback={null}><OfficeScene /></Suspense>
       </div>
 
       <div className={`pointer-events-none absolute inset-0 z-10 flex flex-col ${shot && RENDER?.ui !== 'full' ? 'invisible' : ''}`}>
         <TopBar />
-        <div className="flex min-h-0 flex-1 gap-3 px-4 pb-3 pt-3">
+        <div className="pointer-events-auto fixed right-4 top-4 z-50 flex items-center gap-1.5 rounded-xl border border-line bg-panel/80 p-1.5 backdrop-blur">
+          <ThemeToggle />
+          <ScreenshotCapture />
+          <AudioAlerts />
+        </div>
+        <div className="flex min-h-0 flex-1 items-start gap-3 px-4 pb-4 pt-2">
           {dashboardOpen && <Dashboard />}
           <div className="flex-1" />
-          <div className="pointer-events-auto flex min-h-0 w-[360px] flex-col gap-2">
+          <div className="pointer-events-auto flex min-h-0 w-[340px] flex-col gap-2">
             <AnimatePresence mode="wait">
               {selectedId ? <AgentPanel key={selectedId} id={selectedId} /> : null}
             </AnimatePresence>
@@ -83,6 +96,8 @@ export default function App() {
 
       {mode === 'life' && <LifeHud />}
       {mode === 'life' && <VoiceCommand />}
+      <KeyboardShortcuts />
+      <OfficeStatsWidget />
 
       <div className="pointer-events-none fixed bottom-20 left-1/2 z-30 -translate-x-1/2">
         <AnimatePresence>{chatWith && <ChatWindow key={chatWith} id={chatWith} />}</AnimatePresence>

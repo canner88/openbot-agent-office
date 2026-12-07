@@ -34,6 +34,7 @@ export function AgentPanel({ id }: { id: AgentId }) {
             <StatusPill status={a.status} />
           </div>
           <div className="text-[12px] text-muted">{a.role} · {PLACE[a.place] ?? a.place}</div>
+          {a.lastActivity && <div className="text-[11px] text-muted/70">Son aktivite: {new Date(a.lastActivity).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</div>}
         </div>
         <button onClick={() => s.select(null)} className="rounded-md px-2 py-1 text-muted hover:bg-white/8 hover:text-ink" aria-label="Kapat">✕</button>
       </div>
@@ -149,6 +150,17 @@ export function AgentPanel({ id }: { id: AgentId }) {
 
         {s.tab === 'activity' && (
           <div className="flex flex-col gap-1">
+            {(() => {
+              const errCount = logs.filter((l) => l.kind === 'error').length;
+              const lastLog = logs[0];
+              return (
+                <div className="mb-2 grid grid-cols-3 gap-1.5 text-center">
+                  <div className="rounded-md bg-white/5 py-1.5"><div className="text-[14px] font-bold">{logs.length}</div><div className="text-[10px] uppercase tracking-wider text-muted">Kayıt</div></div>
+                  <div className="rounded-md bg-red-400/10 py-1.5"><div className="text-[14px] font-bold text-red-300">{errCount}</div><div className="text-[10px] uppercase tracking-wider text-muted">Hata</div></div>
+                  <div className="rounded-md bg-white/5 py-1.5"><div className="text-[14px] font-bold">{lastLog ? clock(lastLog.ts) : '—'}</div><div className="text-[10px] uppercase tracking-wider text-muted">Son</div></div>
+                </div>
+              );
+            })()}
             {logs.length === 0 && <p className="text-[12px] text-muted">Henüz hareket yok.</p>}
             {logs.map((l) => (
               <div key={l.id} className="flex gap-2 text-[12px]">

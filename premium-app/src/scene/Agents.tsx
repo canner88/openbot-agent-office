@@ -12,17 +12,41 @@ import { COFFEE_SPOTS, MEETING_SEATS, SOC_SPOTS, WHITEBOARD_SPOT, deskSeat, visi
 import { findPath, type P } from '../world/nav';
 import { agentBodies, nearby, player } from '../world/runtime';
 import { labelPortal } from './labels';
+import { DEBUG_AO, debugWindow } from './debug';
 
-import { SEAT_MODEL as MODELS } from '../core/plugin/team';
+import { SEAT_MODEL as MODELS, SEAT_PALETTE as PALETTES, SEAT_WEAR as WEAR } from '../core/plugin/team';
 
+function clampSeat<T>(arr: T[], i: number): T {
+  return arr[Math.max(0, Math.min(arr.length - 1, i))];
+}
+
+/**
+ * Office section map (place -> exact spot/pose). All spots come from world/layout.ts (single source of truth).
+ * - desk      : own workstation chair (seated, faces desk/monitor)
+ * - meeting   : meeting room chairs around the table (seated, clamped)
+ * - whiteboard: standing spot in front of whiteboard (standing)
+ * - coffee    : kitchen/coffee standing spots (cycled by agent index)
+ * - security  : SOC observation spots (standing, cycled)
+ * - visit     : standing near another agent's desk (standing)
+ */
 function spotFor(a: Agent): { spot: Spot; seated: boolean } {
+  const idx = Math.max(0, AGENT_IDS.indexOf(a.id));
   switch (a.place) {
-    case 'meeting': return { spot: MEETING_SEATS[a.seat ?? 0], seated: true };
-    case 'whiteboard': return { spot: WHITEBOARD_SPOT, seated: false };
-    case 'coffee': return { spot: COFFEE_SPOTS[AGENT_IDS.indexOf(a.id) % COFFEE_SPOTS.length], seated: false };
-    case 'security': return { spot: SOC_SPOTS[AGENT_IDS.indexOf(a.id) % SOC_SPOTS.length], seated: false };
-    case 'visit': return { spot: visitSpot(a.visiting ?? 'developer'), seated: false };
-    default: return { spot: deskSeat(a.id), seated: true };
+    case 'meeting': {
+      const seatIdx = Number.isFinite(a.seat as number) ? (a.seat as number) : idx;
+      return { spot: clampSeat(MEETING_SEATS, seatIdx), seated: true };
+    }
+    case 'whiteboard':
+      return { spot: WHITEBOARD_SPOT, seated: false };
+    case 'coffee':
+      return { spot: COFFEE_SPOTS[Math.abs(idx) % COFFEE_SPOTS.length], seated: false };
+    case 'security':
+      return { spot: SOC_SPOTS[Math.abs(idx) % SOC_SPOTS.length], seated: false };
+    case 'visit':
+      return { spot: visitSpot(a.visiting ?? 'manager'), seated: false };
+    case 'desk':
+    default:
+      return { spot: deskSeat(a.id), seated: true };
   }
 }
 
@@ -51,13 +75,12 @@ function AgentFigure({ id }: { id: AgentId }) {
     return '';
   });
   const group = useRef<THREE.Group>(null!);
+  const ringMesh = useRef<THREE.Mesh>(null!);
   const pose = useRef<Pose>({ mode: 'sit', talking: false });
   const path = useRef<P[]>([]);
   const target = useRef<{ spot: Spot; seated: boolean }>(spotFor(agent));
   const [dragging, setDragging] = useState(false);
   const dragOffset = useRef({ x: 0, z: 0 });
-  const idleTimer = useRef(0);
-  const idleTarget = useRef<{ x: number; z: number } | null>(null);
 
   const { spot, seated } = spotFor(agent);
   const key = `${spot.x},${spot.z},${spot.rot}`;
@@ -76,35 +99,19 @@ function AgentFigure({ id }: { id: AgentId }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
 
-  useFrame((_, dtRaw) => {
+  useFrame((state, dtRaw) => {
     const dt = Math.min(dtRaw, 0.05);
     const b = agentBodies[id];
     const st = useOffice.getState();
+    const agent = st.agents[id];
 
-    // Idle wandering: when agent is idle and not engaged, occasionally walk around
-    const isIdle = agent.status === 'idle' || agent.status === 'completed';
-    if (isIdle && !dragging && st.mode === 'overview') {
-      idleTimer.current += dt;
-      if (idleTimer.current > 8 + Math.random() * 12 && !idleTarget.current) {
-        idleTimer.current = 0;
-        // Pick a random spot near the desk
-        const desk = deskSeat(id);
-        const angle = Math.random() * Math.PI * 2;
-        const dist = 1 + Math.random() * 3;
-        idleTarget.current = { x: desk.x + Math.cos(angle) * dist, z: desk.z + Math.sin(angle) * dist };
-        path.current = findPath(b, { x: idleTarget.current.x, z: idleTarget.current.z });
-      }
-      if (idleTarget.current && path.current.length === 0) {
-        // Reached target, wait then pick new one
-        idleTimer.current += dt;
-        if (idleTimer.current > 3) {
-          idleTimer.current = 0;
-          idleTarget.current = null;
-        }
-      }
-    } else {
-      idleTimer.current = 0;
-      idleTarget.current = null;
+    // A seated agent stays on the chair. If they drifted, walk back; if the path is blocked, sit down anyway.
+    const seat = target.current.spot;
+    const offSeat = Math.hypot(b.x - seat.x, b.z - seat.z) > 0.25;
+    if (!dragging && target.current.seated && offSeat && path.current.length === 0) {
+      const back = findPath(b, seat);
+      if (back.length) path.current = back;
+      else { b.x = seat.x; b.z = seat.z; b.rot = seat.rot; }
     }
 
     // Someone came to talk: stop, turn to them, and stay until the conversation ends.
@@ -141,9 +148,26 @@ function AgentFigure({ id }: { id: AgentId }) {
     pose.current.gesture = agent.place === 'coffee' && !walking ? 'drink' : agent.status === 'completed' && !walking ? 'clap' : engaged && !target.current.seated ? 'wave' : null;
     group.current.position.set(b.x, 0, b.z);
     group.current.rotation.y = b.rot;
+    if (DEBUG_AO) {
+      (debugWindow()!.__aoAgents ??= {})[id] = {
+        id, place: agent.place, status: agent.status, seated: target.current.seated, pose: pose.current.mode,
+        arrived: !!agent.arrived, body: { x: b.x, z: b.z, rot: b.rot }, spot: { ...target.current.spot },
+      };
+    }
+
+    // subtle status pulse on selection/error ring
+    if (ringMesh.current) {
+      const mat = ringMesh.current.material as THREE.MeshBasicMaterial;
+      const speed = agent.status === 'working' ? 5 : agent.status === 'thinking' ? 3 : agent.status === 'error' ? 6 : 1.8;
+      const pulse = 0.65 + Math.sin(state.clock.elapsedTime * speed) * 0.2;
+      const show = selected || isErrorState(agent.status) || dragging || agent.status === 'working' || agent.status === 'thinking';
+      mat.opacity = show ? (dragging ? 0.95 : pulse * (selected ? 1 : 0.85)) : 0;
+      const s = dragging ? 1.1 : 1 + (agent.status === 'thinking' ? Math.sin(state.clock.elapsedTime * 2.2) * 0.04 : agent.status === 'working' ? Math.sin(state.clock.elapsedTime * 4) * 0.02 : 0);
+      ringMesh.current.scale.set(s, s, s);
+    }
   });
 
-  const isError = agent.status === 'error';
+  const isError = isErrorState(agent.status);
   const ring = useMemo(() => new THREE.MeshBasicMaterial({ color: isError ? '#ef4444' : agent.color, transparent: true, opacity: 0.85, toneMapped: false }), [agent.color, isError]);
   const click = (e: ThreeEvent<MouseEvent>) => { e.stopPropagation(); if (!dragging) select(id); };
 
@@ -182,7 +206,7 @@ function AgentFigure({ id }: { id: AgentId }) {
     if (nearestId) {
       const taskTitle = prompt('Görev başlığı (boş bırak = atama yok):');
       if (taskTitle && taskTitle.trim()) {
-        useOffice.getState().assignTask(nearestId as AgentId, `${agent.name} → ${taskTitle.trim()}`);
+        useOffice.getState().assignTask(nearestId as AgentId, `${agent.name} -> ${taskTitle.trim()}`);
       }
     }
     // Reset position to desk
@@ -192,28 +216,47 @@ function AgentFigure({ id }: { id: AgentId }) {
     group.current.position.set(b.x, 0, b.z);
   };
 
+  const wear = (WEAR[id] ?? ['Nametag']) as any;
+  const palette = (PALETTES[id] ?? '01') as any;
+
   return (
     <group ref={group} onClick={click} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerOver={() => (document.body.style.cursor = dragging ? 'grabbing' : 'grab')} onPointerOut={() => (document.body.style.cursor = '')}>
-      <SyntyAvatar model={MODELS[id]} pose={pose} wear={id === 'developer' ? ['Nametag', 'Headset'] : ['Nametag']} />
+      <SyntyAvatar model={MODELS[id]} pose={pose} wear={wear} palette={palette} debugId={DEBUG_AO ? id : undefined} />
       {/* invisible, larger hit box */}
       <mesh position={[0, 0.9, 0]} visible={false}>
         <boxGeometry args={[0.7, 1.8, 0.7]} />
       </mesh>
-      {(selected || isError || dragging) && (
-        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, 0]} material={ring}>
-          <ringGeometry args={[0.5, 0.62, 48]} />
-        </mesh>
-      )}
-      <Html portal={labelPortal} position={[0, 2.2, 0]} center distanceFactor={9} zIndexRange={[20, 0]} style={LABEL_STYLE}>
+      <mesh ref={ringMesh} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, 0]} material={ring} visible={selected || isError || dragging || agent.status === 'thinking' || agent.status === 'working'}>
+        <ringGeometry args={[0.5, 0.64, 48]} />
+      </mesh>
+      {/* soft status glow at feet */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.015, 0]}>
+        <circleGeometry args={[0.48, 32]} />
+        <meshBasicMaterial
+          color={agent.status === 'working' ? agent.color : agent.status === 'error' ? '#ef4444' : agent.status === 'thinking' ? '#38bdf8' : '#000000'}
+          transparent
+          opacity={
+            agent.status === 'working'
+              ? 0.18
+              : agent.status === 'thinking'
+                ? 0.1
+                : agent.status === 'error'
+                  ? 0.14
+                  : 0
+          }
+          toneMapped={false}
+        />
+      </mesh>
+      <Html portal={labelPortal} position={[0, 2.25, 0]} center distanceFactor={9} zIndexRange={[20, 0]} style={LABEL_STYLE}>
         <div className="flex flex-col items-center gap-1 select-none">
           {agent.speaking && lastLine && (
             <div className="max-w-[260px] rounded-xl bg-white/95 px-3 py-1.5 text-[13px] leading-snug text-slate-900 shadow-lg" style={{ width: 'max-content' }}>
               {lastLine.length > 110 ? lastLine.slice(0, 108) + '…' : lastLine}
             </div>
           )}
-          <div className="flex items-center gap-1.5 whitespace-nowrap rounded-full border border-white/10 bg-slate-950/80 px-2.5 py-1 text-[12px] font-semibold text-white shadow">
-            <span className="h-2 w-2 rounded-full" style={{ background: STATUS_COLOR[agent.status], boxShadow: `0 0 8px ${STATUS_COLOR[agent.status]}` }} />
-            {agent.name}
+          <div className="flex items-center gap-1.5 whitespace-nowrap rounded-full border border-white/10 bg-slate-950/80 px-2.5 py-1 text-[12px] font-semibold text-white shadow-lg backdrop-blur-md">
+            <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: STATUS_COLOR[agent.status], boxShadow: `0 0 10px ${STATUS_COLOR[agent.status]}` }} />
+            <span className="max-w-[160px] truncate">{agent.name}</span>
             {agent.source && (
               <span
                 className="rounded px-1.5 text-[9px] font-extrabold tracking-[0.08em]"
@@ -222,11 +265,13 @@ function AgentFigure({ id }: { id: AgentId }) {
                 {agent.source === 'codex' ? 'CODEX' : 'CLAUDE'}
               </span>
             )}
-            <span className="font-normal text-slate-400">· {STATUS_LABEL[agent.status]}</span>
+            <span className="font-normal text-slate-300/90">· {STATUS_LABEL[agent.status]}</span>
           </div>
           {taskTitle && (
-            <div className="max-w-[220px] truncate rounded-md px-2 py-0.5 text-[11px] font-medium"
-              style={{ background: agent.status === 'error' ? 'rgba(153, 27, 27, 0.92)' : 'rgba(15, 23, 42, 0.88)', color: agent.status === 'error' ? '#fecaca' : '#e2e8f0' }}>
+            <div
+              className="max-w-[220px] truncate rounded-md px-2 py-0.5 text-[11px] font-medium shadow"
+              style={{ background: isError ? 'rgba(153, 27, 27, 0.92)' : 'rgba(15, 23, 42, 0.75)', color: isError ? '#fecaca' : '#e2e8f0', backdropFilter: 'blur(6px)' }}
+            >
               {taskTitle.length > 80 ? taskTitle.slice(0, 79) + '…' : taskTitle}
             </div>
           )}
@@ -236,16 +281,18 @@ function AgentFigure({ id }: { id: AgentId }) {
   );
 }
 
+function isErrorState(status: string) { return status === 'error'; }
+
 export function Agents() {
   const ids = useOffice((s) => `${s.roster}:${AGENT_IDS.filter((id) => s.agents[id] && !s.agents[id].vacant).join(',')}`);
   // An empty seat must not block anyone walking around, so its body waits far away; when someone takes
   // the seat they start at their desk. Done before the figures mount, so they read the right spot.
-  const here = ids.split(':').pop()!.split(',');
+  const here = ids.split(':').pop()!.split(',').filter(Boolean);
   for (const id of AGENT_IDS) {
     const b = agentBodies[id];
     if (!b) continue;
     if (!here.includes(id)) Object.assign(b, { x: 1e4, z: 1e4 });
     else if (b.x > 1e3) { const s = deskSeat(id); Object.assign(b, { x: s.x, z: s.z, rot: s.rot }); }
   }
-  return <>{here.filter(Boolean).map((id) => <AgentFigure key={id} id={id as AgentId} />)}</>;
+  return <>{here.map((id) => <AgentFigure key={id} id={id as AgentId} />)}</>;
 }

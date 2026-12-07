@@ -239,8 +239,13 @@ export class PluginAdapter implements AgentDataAdapter {
     this.patch(seat, { status: ok ? 'completed' : 'error', currentTaskId: null, place: 'desk' });
     this.log(seat, ok ? 'result' : 'error', `${ok ? 'Done' : 'Failed'}: ${t.title}`);
     this.say(seat, ok ? `Done: ${t.title} ✅` : `I hit a problem on "${t.title}".`, 'manager');
-    // after a finished job: a coffee, then back to the desk
-    if (ok) this.settle(seat, 2500, { status: 'idle', place: 'coffee' });
+    // A short coffee, then back to the desk chair. One token so a new task cancels both.
+    if (ok) {
+      const token = {};
+      this.calm.set(seat, token);
+      after(2500, () => { if (this.calm.get(seat) === token) this.patch(seat, { status: 'idle', place: 'coffee' }); });
+      after(14000, () => { if (this.calm.get(seat) === token) this.patch(seat, { status: 'idle', place: 'desk' }); });
+    }
     if (this.project && !this.open.size) {
       this.project.progress = 100;
       this.ctx.emit({ type: 'project.upsert', project: { ...this.project } });

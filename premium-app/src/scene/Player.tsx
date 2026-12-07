@@ -226,10 +226,14 @@ export function Player() {
   if (!active) return null;
   return (
     <group ref={group}>
-      <SyntyAvatar model="SK_Chr_Business_Male_01" pose={pose} visible={style === 'third'} />
+      <SyntyAvatar model="SK_Chr_Business_Male_01" pose={pose} visible={style === 'third'} palette="01C" wear={['Nametag', 'Identity']} />
       {style === 'third' && (
-        <Html portal={labelPortal} position={[0, 2.25, 0]} center distanceFactor={7}>
-          <div className="whitespace-nowrap rounded-full bg-sky-400/90 px-2.5 py-0.5 text-[11px] font-bold text-slate-950">YOU</div>
+        <Html portal={labelPortal} position={[0, 2.3, 0]} center distanceFactor={7}>
+          <div className="flex flex-col items-center gap-1 select-none">
+            <div className="whitespace-nowrap rounded-full border border-sky-200/50 bg-sky-400/95 px-2.5 py-0.5 text-[11px] font-bold tracking-wide text-slate-950 shadow-md backdrop-blur-sm">
+              SEN
+            </div>
+          </div>
         </Html>
       )}
     </group>

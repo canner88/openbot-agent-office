@@ -8,7 +8,10 @@
 // Qo'shimcha: Docker konteynerlari va log fayllarini kuzatadi.
 import http from 'node:http';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { spawn, execSync } from 'node:child_process';
+import { DatabaseSync } from 'node:sqlite';
 import { UI_DIR, PREMIUM_UI_DIR, MODELS_DIR, premiumReady, loadConfig, resolveAgent, makeClassifier } from './common.mjs';
 import { settingsFrom } from './severity.mjs';
 import { PORTS, probe, writeState, clearState } from './net.mjs';
@@ -27,6 +30,314 @@ const recentLogs = []; // yangi ulangan brauzer uchun oxirgi loglar
 const presence = new Map();
 const collabRooms = new Map(); // roomId -> Set of client res
 const collabUsers = new Map(); // roomId -> Map of clientId -> userName
+const CONTROL_FILE = path.join(project, '.bridge-control.json');
+
+let bridgeChild = null;
+function bridgePids() {
+  const found = [];
+  // If we spawned it, trust the child handle first.
+  if (bridgeChild && bridgeChild.pid) {
+    try { process.kill(bridgeChild.pid, 0); found.push(bridgeChild.pid); } catch { /* exited */ }
+  }
+  try {
+    if (process.platform === 'win32') {
+      try {
+        const out = execSync('wmic process where "name=\'node.exe\'" get ProcessId,CommandLine /FORMAT:CSV', { encoding: 'utf8', stdio: ['ignore','pipe','ignore'], timeout: 5000 });
+        for (const line of out.split(/\r?\n/)) {
+          if (line.toLowerCase().includes('openbot-bridge.mjs')) {
+            const m = line.trim().match(/(\d+)\s*$/);
+            if (m) found.push(Number(m[1]));
+          }
+        }
+      } catch {}
+      if (!found.length) {
+        try {
+          const ps = "Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | Where-Object { \$_.CommandLine -match 'openbot-bridge' } | Select-Object -ExpandProperty ProcessId";
+          const out = execSync('powershell -NoProfile -Command "' + ps + '"', { encoding: 'utf8', stdio: ['ignore','pipe','ignore'], timeout: 8000 });
+          for (const v of out.split(/\r?\n/)) { const n = Number(String(v).trim()); if (Number.isFinite(n) && n > 0) found.push(n); }
+        } catch {}
+      }
+    } else {
+      const out = execSync("ps -eo pid,args", { encoding: 'utf8', stdio: ['ignore','pipe','ignore'], timeout: 5000 });
+      for (const line of out.split(/\n/)) { if(line.includes('openbot-bridge.mjs')) { const m=line.trim().match(/^(\d+)/); if(m) found.push(Number(m[1])); } }
+    }
+  } catch {}
+  return [...new Set(found)].filter(n => n && n > 0 && n !== process.pid);
+}
+function stopBridge() {
+  const pids = bridgePids();
+  for (const pid of pids) { try { process.kill(pid, 'SIGTERM'); } catch {} }
+  if (process.platform === 'win32') { for (const pid of pids) { try { execSync('taskkill /PID ' + pid + ' /F', { stdio:'ignore', timeout:5000 }); } catch {} } }
+  if (bridgeChild && !bridgeChild.killed) { try { bridgeChild.kill(); } catch {} }
+  bridgeChild = null;
+  return pids.length;
+}
+function startBridge() {
+  stopBridge();
+  const script = path.join(path.dirname(new URL(import.meta.url).pathname.replace(/^\/(?=[A-Za-z]:)/,'')), 'openbot-bridge.mjs');
+  const env = { ...process.env, AGENT_OFFICE_PROJECT: project, AGENT_OFFICE_URL: (listening?.urls?.[0] || 'http://127.0.0.1:4777') };
+  bridgeChild = spawn(process.execPath, [script], { cwd: path.resolve(path.dirname(script), '..'), env, detached: true, stdio: 'ignore', windowsHide: true });
+  bridgeChild.unref();
+  return bridgeChild.pid;
+}
+const swarmRuns = new Map();
+const OPENBOT_DB = process.env.OPENBOT_DB || path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'OpenBot', 'openbot.db');
+
+function readJson(file, fallback = {}) {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; }
+}
+function writeJson(file, value) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(value, null, 2));
+}
+function readBody(req, limit = 64_000) {
+  return new Promise((resolve, reject) => {
+    let body = '';
+    req.on('data', (c) => { body += c; if (body.length > limit) { req.destroy(); reject(new Error('too large')); } });
+    req.on('end', () => resolve(body));
+    req.on('error', reject);
+  });
+}
+function openbotAutomation() {
+  const root = path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'OpenBot', 'automation');
+  try {
+    const url = fs.readFileSync(path.join(root, 'url'), 'utf8').trim().replace(/\/$/, '');
+    const token = fs.readFileSync(path.join(root, 'token'), 'utf8').trim();
+    return url && token ? { url, token } : null;
+  } catch { return null; }
+}
+async function askOpenBot(id, text) {
+  const auth = openbotAutomation();
+  if (!auth) return { ok: false, status: 503, error: 'OpenBot bağlantısı yok.' };
+  const r = await fetch(`${auth.url}/v1/agents/${encodeURIComponent(id)}/messages`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${auth.token}` },
+    body: JSON.stringify({ text, clientMessageId: `office:${Date.now()}:${Math.random().toString(36).slice(2, 8)}` }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) return { ok: false, status: r.status, error: j.error || j.message || 'Gönderilemedi.' };
+  return { ok: true, status: r.status, data: j };
+}
+
+function pickAgentsForGoal(goal, pool, requested = [], max = 4) {
+  const byId = new Set(requested);
+  let chosen = requested.length ? pool.filter((t) => byId.has(t.id) || byId.has(t.openbotId)) : [];
+  if (chosen.length) return chosen.slice(0, max);
+  const g = goal.toLowerCase();
+  const score = (t) => {
+    const hay = (t.id + ' ' + t.name + ' ' + (t.role || '') + ' ' + (t.kind || '')).toLowerCase();
+    let sc = 0;
+    const bump = (words, n) => { for (const w of words) if (g.includes(w) || hay.includes(w)) sc += n; };
+    bump(['ui', 'arayuz', 'tasarim', 'frontend', 'react', 'css'], hay.match(/frontend|ui|design/) ? 4 : 0);
+    bump(['backend', 'api', 'server', 'db', 'veri'], hay.match(/backend|api/) ? 4 : 0);
+    bump(['test', 'hata', 'bug', 'qa'], hay.match(/qa|test/) ? 4 : 0);
+    bump(['guvenlik', 'security', 'siber'], hay.match(/security/) ? 4 : 0);
+    bump(['deploy', 'devops', 'build'], hay.match(/devops|build/) ? 4 : 0);
+    bump(['doc', 'dokum', 'belge'], hay.match(/docs|doc/) ? 4 : 0);
+    bump(['plan', 'mimar', 'architect'], hay.match(/architect|manager/) ? 3 : 0);
+    for (const w of g.split(/[^a-zA-Z0-9]+/).filter(x => x.length > 3)) if (hay.includes(w)) sc += 2;
+    if (t.id === 'manager') sc -= 2;
+    return sc;
+  };
+  const ranked = [...pool].sort((a, b) => score(b) - score(a) || a.name.localeCompare(b.name));
+  const top = ranked.filter((t) => score(t) > 0).slice(0, max);
+  return (top.length ? top : ranked.filter((t) => t.id !== 'manager').slice(0, max));
+}
+
+function splitGoal(goal) {
+  const parts = goal.split(/\n+|;|(?:\d+[.)]\s+)/).map((x) => x.trim()).filter(Boolean);
+  if (parts.length > 1) return parts.slice(0, 8);
+  const ands = goal.split(/\s+ve\s+|\s+and\s+|,\s+/).map((x) => x.trim()).filter((x) => x.length > 12);
+  if (ands.length > 1 && ands.length <= 6) return ands;
+  return [goal.trim()];
+}
+
+function blueprintToTasks(blueprint) {
+  const lines = String(blueprint || '').split(/\n/).map((l) => l.replace(/^[\s\-#*•\d.)]+/, '').trim()).filter(Boolean);
+  const tasks = [];
+  for (const l of lines) {
+    if (l.length < 4) continue;
+    if (/^https?:\/\//i.test(l)) { tasks.push('Mavi plani incele: ' + l); continue; }
+    tasks.push(l);
+  }
+  if (!tasks.length && blueprint.trim()) tasks.push('Mavi plani analiz et ve uygulanabilir adimlara bol: ' + blueprint.trim().slice(0, 200));
+  return tasks.slice(0, 10);
+}
+
+
+function extractEvidence(text) {
+  const t = String(text || '');
+  const paths = [...new Set((t.match(/[A-Za-z]:\\[^\s"']+|\/(?:[A-Za-z0-9._-]+\/)+[A-Za-z0-9._-]+/g) || []).map(x=>x.trim().replace(/[),.;]+$/,'')))].slice(0,8);
+  const urls = [...new Set((t.match(/https?:\/\/[^\s"')]+/g) || []).map(x=>x.replace(/[),.;]+$/,'')))].slice(0,6);
+  const diff = /(^diff --git|^@@|^\+\+\+ |^--- )/m.test(t) || t.includes(String.fromCharCode(96,96,96)+'diff');
+  return { paths, urls, diff };
+}
+
+function normPath(p) {
+  return String(p || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+}
+function claimPaths(plan) {
+  const owner = new Map();
+  const locks = [];
+  const conflicts = [];
+  for (const p of plan) {
+    const paths = [...new Set(extractEvidence(p.task).paths.map(normPath))].filter(Boolean);
+    const blocked = [];
+    for (const pathKey of paths) {
+      const prev = owner.get(pathKey);
+      if (prev && prev !== p.agentName) {
+        blocked.push(pathKey);
+        conflicts.push({ path: pathKey, owners: [prev, p.agentName], locked: true });
+      } else if (!prev) {
+        owner.set(pathKey, p.agentName);
+        locks.push({ path: pathKey, owner: p.agentName, locked: true });
+      }
+    }
+    if (blocked.length) p.task += '\nKilit: bu dosyalara dokunma, sahibi baska ajan: ' + blocked.join(', ');
+  }
+  return { locks, conflicts };
+}
+function detectConflicts(run) {
+  const byPath = new Map();
+  for (const r of (run.results || [])) {
+    const ev = r.evidence || extractEvidence(r.latest?.lastReply || '');
+    r.evidence = ev;
+    for (const p of (ev.paths || [])) {
+      const key = normPath(p);
+      const arr = byPath.get(key) || []; arr.push(r.agentName || r.agentId); byPath.set(key, arr);
+    }
+  }
+  for (const l of (run.assignmentLocks || [])) {
+    const key = normPath(l.path);
+    const arr = byPath.get(key) || [];
+    if (l.owner) arr.push(l.owner);
+    byPath.set(key, arr);
+  }
+  const conflicts = [];
+  const locks = [];
+  for (const [pathKey, owners] of byPath.entries()) {
+    const uniq = [...new Set(owners)];
+    if (uniq.length > 1) conflicts.push({ path: pathKey, owners: uniq, locked: true });
+    else locks.push({ path: pathKey, owner: uniq[0], locked: true });
+  }
+  run.conflicts = conflicts;
+  run.locks = locks;
+  return conflicts;
+}
+
+function hasPathConflict(run, agentName, taskText) {
+  const text = String(taskText || '');
+  for (const c of (run.conflicts || [])) {
+    if (text.includes(c.path) && !c.owners.includes(agentName)) return c;
+  }
+  for (const l of (run.locks || [])) {
+    if (text.includes(l.path) && l.owner !== agentName) return { path: l.path, owners: [l.owner, agentName], locked: true };
+  }
+  return null;
+}
+
+async function fetchBlueprint(url) {
+  const u = new URL(url);
+  if (!/^https?:$/.test(u.protocol)) throw new Error('Sadece http/https URL desteklenir.');
+  const r = await fetch(u.toString(), { redirect: 'follow', headers: { 'user-agent': 'AgentOfficeBlueprint/1.0' } });
+  const ct = (r.headers.get('content-type') || '').toLowerCase();
+  const buf = Buffer.from(await r.arrayBuffer());
+  if (ct.includes('image/')) {
+    const b64 = buf.toString('base64').slice(0, 120000); // cap
+    return { kind: 'image', url: u.toString(), contentType: ct, bytes: buf.length, dataUrl: 'data:' + ct + ';base64,' + b64, text: '' };
+  }
+  const html = buf.toString('utf8').slice(0, 200000);
+  const title = (html.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [,''])[1].replace(/\s+/g,' ').trim().slice(0,160);
+  const headings = [...html.matchAll(/<h[1-3][^>]*>([\s\S]*?)<\/h[1-3]>/gi)].map(m => m[1].replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim()).filter(Boolean).slice(0,20);
+  const buttons = [...html.matchAll(/<(button|a)[^>]*>([\s\S]*?)<\/(button|a)>/gi)].map(m => m[2].replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim()).filter(t=>t && t.length<=60).slice(0,30);
+  const nav = [...html.matchAll(/<nav[\s\S]*?<\/nav>/gi)].map(m=>m[0].replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim()).filter(Boolean).slice(0,5);
+  const text = html.replace(/<script[\s\S]*?<\/script>/gi,' ').replace(/<style[\s\S]*?<\/style>/gi,' ').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim().slice(0, 6000);
+  return { kind: 'html', url: u.toString(), contentType: ct, bytes: buf.length, title, headings, buttons, nav, text };
+}
+
+async function describeImage(dataUrl) {
+  const raw = String(dataUrl || '');
+  const b64 = raw.includes(',') ? raw.slice(raw.indexOf(',') + 1) : raw;
+  if (b64.length < 80 || b64.length > 4_000_000) return null;
+  const prompt = 'Bu bir arayuz ekran goruntusu. Yalnizca gorunen yapiyi Turkce kisa maddelerle yaz: ust bolum, menu, ana icerik, dugmeler, yan panel veya altbilgi. Uydurma.';
+  for (const model of ['qwen4:latest', 'gemma4:12b']) {
+    try {
+      const r = await fetch('http://127.0.0.1:11434/api/chat', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ model, stream: false, messages: [{ role: 'user', content: prompt, images: [b64] }] }),
+        signal: AbortSignal.timeout(18000),
+      });
+      if (!r.ok) continue;
+      const j = await r.json();
+      const text = String(j.message?.content || '').trim();
+      if (text) return { model, text: text.slice(0, 4000) };
+    } catch (e) {
+      const name = String(e?.name || '');
+      if (name === 'TimeoutError' || name === 'AbortError') break;
+    }
+  }
+  return null;
+}
+function blueprintPlanFromCapture(capture, goal) {
+  const tasks = [];
+  if (!capture) return [goal];
+  if (capture.kind === 'image') {
+    const lines = String(capture.text || '').split(/\n+/).map((s) => s.replace(/^[\s\-*0-9.)]+/, '').trim()).filter((s) => s.length > 8);
+    if (lines.length) tasks.push(...lines.slice(0, 8));
+    else {
+      tasks.push('Ekran goruntusundeki ana bolumleri belirle (header, nav, icerik, yan panel, footer)');
+      tasks.push('Her bolum icin bilesen listesi ve durumlari (bos/yukleniyor/hata) cikar');
+      tasks.push('Oncelik sirasi ve kabul olcutleri yaz');
+    }
+  } else {
+    if (capture.title) tasks.push('Sayfa hedefi: ' + capture.title);
+    for (const h of (capture.headings||[]).slice(0,6)) tasks.push('Bolum: ' + h);
+    if ((capture.buttons||[]).length) tasks.push('Etkilesimler: ' + capture.buttons.slice(0,8).join(', '));
+    if (!tasks.length && capture.text) tasks.push('Metinden yapisal bolumleri cikar: ' + capture.text.slice(0,180));
+  }
+  if (!tasks.length) tasks.push(goal || 'Mavi plani gorevlere bol');
+  return tasks.slice(0,10);
+}
+function queryAgentStatus(agentId) {
+  if (!fs.existsSync(OPENBOT_DB)) return null;
+  const db = new DatabaseSync(OPENBOT_DB, { readOnly: true, timeout: 1500 });
+  try {
+    const row = db.prepare(`
+      SELECT th.title as title, th.updated_at as updatedAt,
+        (SELECT t.status FROM projection_turns t WHERE t.thread_id = th.thread_id ORDER BY t.started_at DESC LIMIT 1) as status,
+        (SELECT json_extract(m.message_json, '$.text') FROM projection_thread_messages m
+          WHERE m.thread_id = th.thread_id AND m.author='assistant' AND m.item_type='final_answer'
+          ORDER BY m.created_at DESC LIMIT 1) as lastReply
+      FROM projection_threads th WHERE th.agent_id = ? ORDER BY th.updated_at DESC LIMIT 1
+    `).get(agentId);
+    if (!row) return null;
+    return { agentId, title: String(row.title || ''), updatedAt: Number(row.updatedAt || 0), status: String(row.status || ''), lastReply: String(row.lastReply || '').replace(/\s+/g, ' ').trim().slice(0, 300) };
+  } finally { db.close(); }
+}
+function queryOpenBotHistory(limit = 40) {
+  if (!fs.existsSync(OPENBOT_DB)) return [];
+  const db = new DatabaseSync(OPENBOT_DB, { readOnly: true, timeout: 1500 });
+  try {
+    const rows = db.prepare(`
+      SELECT th.agent_id as agentId, th.title as title, th.updated_at as updatedAt,
+        (SELECT t.status FROM projection_turns t WHERE t.thread_id = th.thread_id ORDER BY t.started_at DESC LIMIT 1) as status,
+        (SELECT json_extract(m.message_json, '$.text') FROM projection_thread_messages m
+          WHERE m.thread_id = th.thread_id AND m.author='assistant' AND m.item_type='final_answer'
+          ORDER BY m.created_at DESC LIMIT 1) as lastReply
+      FROM projection_threads th
+      WHERE th.agent_id LIKE 'agent-%'
+      ORDER BY th.updated_at DESC LIMIT ?
+    `).all(limit);
+    return rows.map((r) => ({
+      agentId: String(r.agentId || ''),
+      title: String(r.title || ''),
+      updatedAt: Number(r.updatedAt || 0),
+      status: String(r.status || ''),
+      lastReply: String(r.lastReply || '').replace(/\s+/g, ' ').trim().slice(0, 180),
+    }));
+  } finally { db.close(); }
+}
 
 function broadcast(ev) {
   if (ev.hook === 'Service') services.set(ev.id, ev);
@@ -98,17 +409,8 @@ async function sendOpenBot(body, res) {
     const id = String(parsed.id || '').trim();
     const text = String(parsed.text || '').trim().slice(0, 4000);
     if (!id || !text) { fail(400, 'id ve metin gerekli.'); return; }
-    const root = path.join(process.env.APPDATA || '', 'OpenBot', 'automation');
-    const url = fs.readFileSync(path.join(root, 'url'), 'utf8').trim().replace(/\/$/, '');
-    const token = fs.readFileSync(path.join(root, 'token'), 'utf8').trim();
-    if (!url || !token) { fail(503, 'OpenBot bağlantısı yok.'); return; }
-    const r = await fetch(`${url}/v1/agents/${encodeURIComponent(id)}/messages`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
-      body: JSON.stringify({ text, clientMessageId: `office:${Date.now()}` }),
-    });
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) { fail(r.status === 401 ? 401 : 502, j.error || j.message || 'Gönderilemedi.'); return; }
+    const out = await askOpenBot(id, text);
+    if (!out.ok) { fail(out.status === 401 ? 401 : 502, out.error); return; }
     res.writeHead(200, { ...CORS, 'content-type': 'application/json' }).end(JSON.stringify({ ok: true }));
   } catch {
     fail(502, 'OpenBot görevi gönderilemedi.');
@@ -234,6 +536,211 @@ function handler(req, res) {
     let body = '';
     req.on('data', (c) => { body += c; if (body.length > 16_000) req.destroy(); });
     req.on('end', () => { void sendOpenBot(body, res); });
+    return;
+  }
+
+  if (req.method === 'POST' && req.url === '/bridge/service') {
+    void readBody(req).then((body) => {
+      const parsed = JSON.parse(body || '{}');
+      const action = String(parsed.action || '');
+      let result;
+      if (action === 'start') result = { started: startBridge() };
+      else if (action === 'stop') result = { stopped: stopBridge() };
+      else if (action === 'restart') { stopBridge(); result = { restarted: startBridge() }; }
+      else { res.writeHead(400, { ...CORS, 'content-type': 'application/json' }).end(JSON.stringify({ error: 'action start|stop|restart' })); return; }
+      res.writeHead(200, { ...CORS, 'content-type': 'application/json' }).end(JSON.stringify({ ok: true, ...result, bridgeAlive: bridgePids().length > 0 }));
+    }).catch(() => res.writeHead(400, { ...CORS, 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Invalid JSON' })));
+    return;
+  }
+
+  if (req.method === 'POST' && req.url === '/bridge/control') {
+    void readBody(req).then((body) => {
+      const parsed = JSON.parse(body || '{}');
+      const next = { ...readJson(CONTROL_FILE, {}), ...parsed, updatedAt: Date.now() };
+      if (!Number.isFinite(Number(next.autoRetryMax))) next.autoRetryMax = 0;
+      next.autoRetryMax = Math.max(0, Math.min(5, Number(next.autoRetryMax)));
+      writeJson(CONTROL_FILE, next);
+      res.writeHead(200, { ...CORS, 'content-type': 'application/json' }).end(JSON.stringify({ ok: true, control: next }));
+    }).catch(() => res.writeHead(400, { ...CORS, 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Invalid JSON' })));
+    return;
+  }
+
+  if (req.url === '/bridge/status') {
+    const control = readJson(CONTROL_FILE, { autoRetryMax: 0 });
+    const pids = bridgePids();
+    const bridge = { control, project, openbotDb: OPENBOT_DB, openbotDbExists: fs.existsSync(OPENBOT_DB), automation: !!openbotAutomation(), bridgeAlive: pids.length > 0, bridgePids: pids, serverPid: process.pid, port: listening?.port };
+    res.writeHead(200, { ...CORS, 'content-type': 'application/json' }).end(JSON.stringify(bridge));
+    return;
+  }
+
+  if (req.method === 'POST' && req.url === '/swarm/run') {
+    void readBody(req).then(async (body) => {
+      const parsed = JSON.parse(body || '{}');
+      const goal = String(parsed.goal || '').trim().slice(0, 4000);
+      const blueprint = String(parsed.blueprint || '').trim().slice(0, 8000);
+      if (!goal) { res.writeHead(400, { ...CORS, 'content-type': 'application/json' }).end(JSON.stringify({ error: 'goal gerekli' })); return; }
+      const requested = Array.isArray(parsed.agentIds) ? parsed.agentIds.map((x) => String(x)) : [];
+      const pool = team.filter((t) => t.openbotId);
+      const autoPick = !requested.length && parsed.auto !== false;
+      const workers = autoPick ? pickAgentsForGoal(goal + '\n' + blueprint, pool, [], Math.max(1, Math.min(6, Number(parsed.maxAgents) || 4))) : (requested.length ? pool.filter((t) => requested.includes(t.id) || requested.includes(t.openbotId)) : pool.filter((t) => t.id !== 'manager').slice(0, 4));
+      const finalWorkers = workers.length ? workers : pool.slice(0, 1);
+      const subtasks = blueprint ? blueprintToTasks(blueprint) : splitGoal(goal);
+      const plan = finalWorkers.map((w, i) => {
+        const task = subtasks[i] || (subtasks.length ? ('Koordine ol: ' + subtasks[i % subtasks.length]) : goal);
+        return { step: i + 1, agentId: w.id, agentName: w.name, role: w.role || w.kind || '', task, status: 'pending' };
+      });
+      const claimed = claimPaths(plan);
+      const runId = 'swarm-' + Date.now();
+      const run = { id: runId, goal, blueprint: blueprint.slice(0, 500), createdAt: Date.now(), plan, results: [], summary: null, status: 'running', assignmentLocks: claimed.locks, locks: claimed.locks, conflicts: claimed.conflicts };
+      swarmRuns.set(runId, run);
+      for (const p of plan) {
+        const text = [
+          'Swarm gorevi (Agent Office).',
+          'Hedef: ' + goal,
+          blueprint ? ('Mavi plan/baglam: ' + blueprint.slice(0, 1200)) : null,
+          'Senin alt gorevin: ' + p.task,
+          'Rolun: ' + (p.role || p.agentName),
+          'Kisa cikti ver: 1) anlayis 2) yapacaklarin 3) risk/bagimlilik 4) bitti olcutu.',
+          'Gerekli olmayan dosya/sistem degisikligi yapma; sadece plan/yanit uret.',
+        ].filter(Boolean).join('\n');
+        const w = finalWorkers.find(x => x.id === p.agentId);
+        const out = await askOpenBot(w.openbotId, text);
+        const item = { agentId: p.agentId, agentName: p.agentName, openbotId: w.openbotId, task: p.task, ok: out.ok, error: out.error || null, sentAt: Date.now(), status: out.ok ? 'sent' : 'send_error' };
+        run.results.push(item);
+        p.status = out.ok ? 'sent' : 'error';
+        broadcast({ hook: 'Log', agent: p.agentId, text: out.ok ? ('Swarm gorevi gonderildi: ' + p.task.slice(0, 90)) : ('Swarm gonderim hatasi: ' + (out.error || 'bilinmiyor')), severity: out.ok ? 'info' : 'error', level: out.ok ? 'info' : 'error' });
+      }
+      run.status = run.results.some(r => r.ok) ? 'running' : 'error';
+      res.writeHead(200, { ...CORS, 'content-type': 'application/json' }).end(JSON.stringify({ ok: run.results.some(r => r.ok), runId, goal, plan: run.plan, results: run.results, autoPick, locks: run.locks, conflicts: run.conflicts }));
+    }).catch(() => res.writeHead(400, { ...CORS, 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Invalid JSON' })));
+    return;
+  }
+
+  if (req.method === 'POST' && req.url === '/swarm/blueprint') {
+    void readBody(req, 4_500_000).then(async (body) => {
+      const parsed = JSON.parse(body || '{}');
+      const url = String(parsed.url || '').trim();
+      const image = String(parsed.image || '');
+      let blueprint = String(parsed.blueprint || '').trim().slice(0, 8000);
+      let capture = null;
+      if (image.startsWith('data:image/')) {
+        const seen = await describeImage(image);
+        capture = { kind: 'image', title: 'Ekran goruntusu', text: seen?.text || '', model: seen?.model || null };
+        blueprint = seen?.text || 'Ekran goruntusu alindi. Yerel gorme modeli cevap vermedi; bolumleri elle yazin.';
+      } else if (url) {
+        try { capture = await fetchBlueprint(url); }
+        catch (e) { res.writeHead(400, { ...CORS, 'content-type': 'application/json' }).end(JSON.stringify({ error: 'URL yakalanamadi: ' + String(e?.message || e) })); return; }
+        if (!blueprint && capture.kind === 'html') {
+          blueprint = [capture.title ? ('Baslik: ' + capture.title) : '', ...(capture.headings||[]).map(h=>'Bolum: '+h), (capture.buttons||[]).length?('Buton/Link: '+capture.buttons.slice(0,12).join(', ')):'', capture.text?('Icerik ozeti: '+capture.text.slice(0,1200)):''].filter(Boolean).join('\n');
+        }
+        if (capture.kind === 'image' && capture.dataUrl) {
+          const seen = await describeImage(capture.dataUrl);
+          if (seen) { capture.text = seen.text; capture.model = seen.model; blueprint = seen.text; }
+          else if (!blueprint) blueprint = 'Gorsel alindi ama yerel gorme modeli cevap vermedi: ' + capture.url;
+        }
+      } else {
+        blueprint = String(parsed.blueprint || parsed.url || '').trim().slice(0, 8000);
+      }
+      const goal = String(parsed.goal || (capture?.title ? ('Arayuzu yeniden olustur: ' + capture.title) : 'Mavi plani uygula')).trim().slice(0, 2000);
+      if (!blueprint) { res.writeHead(400, { ...CORS, 'content-type': 'application/json' }).end(JSON.stringify({ error: 'blueprint veya url gerekli' })); return; }
+      const tasks = capture ? blueprintPlanFromCapture(capture, goal) : blueprintToTasks(blueprint);
+      const pool = team.filter((t) => t.openbotId);
+      const suggested = pickAgentsForGoal(goal + '\n' + blueprint, pool, [], Math.min(6, Math.max(2, tasks.length)));
+      const seen = capture ? { kind: capture.kind, title: capture.title || '', model: capture.model || null, url: capture.url || '' } : null;
+      res.writeHead(200, { ...CORS, 'content-type': 'application/json' }).end(JSON.stringify({ goal, tasks, blueprint, capture: seen, suggested: suggested.map(a => ({ id: a.id, name: a.name, role: a.role || a.kind || '' })) }));
+    }).catch((e) => res.writeHead(400, { ...CORS, 'content-type': 'application/json' }).end(JSON.stringify({ error: String(e?.message || e || 'Invalid JSON') })));
+    return;
+  }
+
+  if (req.method === 'POST' && req.url === '/swarm/coordinate') {
+    void readBody(req).then(async (body) => {
+      const parsed = JSON.parse(body || '{}');
+      const runId = String(parsed.runId || '').trim();
+      const run = swarmRuns.get(runId);
+      if (!run) { res.writeHead(404, { ...CORS, 'content-type': 'application/json' }).end(JSON.stringify({ error: 'run bulunamadi' })); return; }
+      for (const r of run.results) {
+        if (!r.openbotId) continue;
+        const st = queryAgentStatus(r.openbotId);
+        if (st) { r.latest = st; r.status = st.status || r.status; r.evidence = extractEvidence(st.lastReply || ''); }
+      }
+      detectConflicts(run);
+      const pool = team.filter((t) => t.openbotId);
+      const leader = pool.find((t) => t.id === 'manager') || pool[0];
+      const conflictText = (run.conflicts||[]).map(c => c.path + ' -> ' + c.owners.join(', ')).join('; ') || 'yok';
+      const report = run.results.map((r) => '- ' + r.agentName + ': ' + r.task + ' => durum=' + (r.latest?.status || r.status) + ' kanit=' + ((r.evidence?.paths||[]).slice(0,2).join(', ')||'-') + ' yanit=' + ((r.latest?.lastReply || r.error || '(yok)').slice(0, 220))).join('\n');
+      const prompt = ['Swarm koordinasyon ozeti uret.', 'Hedef: ' + run.goal, 'Ajan ciktilari:', report, 'Cakismalar: ' + conflictText, 'Kisa cikti ver: 1) genel durum 2) sonraki adimlar 3) blokajlar 4) onerilen gorev dagilimi. Cakisma varsa cozum oner.'].join('\n');
+      const out = await askOpenBot(leader.openbotId, prompt);
+      run.summary = { at: Date.now(), leader: leader.name, ok: out.ok, text: out.ok ? '(lider ajana soruldu; yaniti gecmisten takip edin)' : (out.error || 'hata'), sent: out.ok, conflicts: run.conflicts || [] };
+      run.status = run.results.length && run.results.every(r => ['completed','failed','interrupted'].includes(r.latest?.status || '')) ? 'done' : 'running';
+      res.writeHead(200, { ...CORS, 'content-type': 'application/json' }).end(JSON.stringify({ ok: true, run }));
+    }).catch(() => res.writeHead(400, { ...CORS, 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Invalid JSON' })));
+    return;
+  }
+
+  if (req.method === 'POST' && req.url === '/swarm/autopilot') {
+    void readBody(req).then(async (body) => {
+      const parsed = JSON.parse(body || '{}');
+      const runId = String(parsed.runId || '').trim();
+      const run = swarmRuns.get(runId);
+      if (!run) { res.writeHead(404, { ...CORS, 'content-type': 'application/json' }).end(JSON.stringify({ error: 'run bulunamadi' })); return; }
+      run.round = Number(run.round || 0) + 1;
+      if (run.round > 3) { res.writeHead(200, { ...CORS, 'content-type': 'application/json' }).end(JSON.stringify({ ok: false, error: 'maksimum tur (3) doldu', run })); return; }
+      for (const r of run.results) {
+        if (!r.openbotId) continue;
+        const st = queryAgentStatus(r.openbotId);
+        if (st) { r.latest = st; r.status = st.status || r.status; r.evidence = extractEvidence(st.lastReply || ''); }
+      }
+      detectConflicts(run);
+      const blockers = run.results.filter(r => ['failed','interrupted','send_error','error'].includes(r.latest?.status || r.status));
+      if (!blockers.length && !(run.conflicts||[]).length) {
+        run.status = 'done';
+        res.writeHead(200, { ...CORS, 'content-type': 'application/json' }).end(JSON.stringify({ ok: true, message: 'blokaj yok', run }));
+        return;
+      }
+      const pool = team.filter((t) => t.openbotId);
+      const extra = [];
+      for (const b of blockers.slice(0,3)) {
+        const w = pool.find(p => p.id !== b.agentId && p.openbotId) || pool[0];
+        const task = 'Blokaj cozumle: ' + b.task + ' | Onceki durum: ' + (b.latest?.status || b.status) + ' | Hata/yanit: ' + (b.latest?.lastReply || b.error || 'yok').slice(0,180);
+        const conflict = hasPathConflict(run, w.name, task + ' ' + (b.evidence?.paths||[]).join(' '));
+        if (conflict) { extra.push({ agentId: w.id, agentName: w.name, openbotId: w.openbotId, task, ok: false, error: 'kilit/cakisma: ' + conflict.path, sentAt: Date.now(), status: 'blocked' }); continue; }
+        const text = ['Swarm autopilot tur ' + run.round, 'Hedef: ' + run.goal, 'Alt gorev: ' + task, 'Kisa cozum plani ver.'].join('\n');
+        const out = await askOpenBot(w.openbotId, text);
+        extra.push({ agentId: w.id, agentName: w.name, openbotId: w.openbotId, task, ok: out.ok, error: out.error || null, sentAt: Date.now(), status: out.ok ? 'sent' : 'send_error' });
+      }
+      for (const c of (run.conflicts||[]).slice(0,2)) {
+        const w = pool.find(p => p.id === 'manager') || pool[0];
+        const task = 'Cakisma coz: ' + c.path + ' dosyasinda cakisanlar: ' + c.owners.join(', ') + '. Tek sahip ve siralama oner.';
+        const out = await askOpenBot(w.openbotId, ['Swarm autopilot cakisma turu ' + run.round, 'Hedef: ' + run.goal, task].join('\n'));
+        extra.push({ agentId: w.id, agentName: w.name, openbotId: w.openbotId, task, ok: out.ok, error: out.error || null, sentAt: Date.now(), status: out.ok ? 'sent' : 'send_error' });
+      }
+      run.results.push(...extra);
+      run.status = 'running';
+      res.writeHead(200, { ...CORS, 'content-type': 'application/json' }).end(JSON.stringify({ ok: true, round: run.round, added: extra.length, run }));
+    }).catch(() => res.writeHead(400, { ...CORS, 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Invalid JSON' })));
+    return;
+  }
+  if (req.url.startsWith('/swarm/status')) {
+    const u = new URL(req.url, 'http://x');
+    const runId = String(u.searchParams.get('runId') || '');
+    const run = swarmRuns.get(runId);
+    if (!run) { res.writeHead(404, { ...CORS, 'content-type': 'application/json' }).end(JSON.stringify({ error: 'run bulunamadi' })); return; }
+    for (const r of run.results) { if (r.openbotId) { const st = queryAgentStatus(r.openbotId); if (st) { r.latest = st; r.status = st.status || r.status; r.evidence = extractEvidence(st.lastReply || ''); } } }
+    detectConflicts(run);
+    run.status = run.results.length && run.results.every(r => ['completed','failed','interrupted'].includes(r.latest?.status || '')) ? 'done' : run.status;
+    res.writeHead(200, { ...CORS, 'content-type': 'application/json' }).end(JSON.stringify({ run }));
+    return;
+  }
+
+  if (req.url.startsWith('/openbot/history')) {
+    const u = new URL(req.url, 'http://x');
+    const limit = Math.max(1, Math.min(120, Number(u.searchParams.get('limit') || 40)));
+    try {
+      const items = queryOpenBotHistory(limit);
+      res.writeHead(200, { ...CORS, 'content-type': 'application/json' }).end(JSON.stringify({ items }));
+    } catch (e) {
+      res.writeHead(500, { ...CORS, 'content-type': 'application/json' }).end(JSON.stringify({ error: String(e?.message || e) }));
+    }
     return;
   }
 

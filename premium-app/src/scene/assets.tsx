@@ -83,10 +83,17 @@ function prepare(root: THREE.Object3D) {
     if (!m.isMesh) return;
     const mat = m.material as THREE.MeshStandardMaterial;
     const glass = mat.transparent || mat.name === 'Glass';
+    const metal = mat.name?.toLowerCase().includes('metal') || mat.name?.toLowerCase().includes('steel');
+    const wood = mat.name?.toLowerCase().includes('wood');
     m.castShadow = !glass;
     m.receiveShadow = true;
-    if (mat.map) mat.map.anisotropy = 8;
-    if (glass) mat.depthWrite = false;
+    if (mat.map) mat.map.anisotropy = 16;
+    if (glass) { mat.depthWrite = false; mat.roughness = 0.1; mat.metalness = 0.9; }
+    if (metal) { mat.roughness = 0.3; mat.metalness = 0.8; }
+    if (wood) { mat.roughness = 0.7; mat.metalness = 0.05; }
+    // Enhance all materials
+    if (mat.roughness !== undefined) mat.roughness = Math.max(0.1, Math.min(0.9, mat.roughness));
+    mat.envMapIntensity = 0.5;
   });
 }
 
