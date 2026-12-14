@@ -18,21 +18,40 @@ function resultOf(text: string) {
   return { path: paths[0] || '', diff, summary };
 }
 
+function wrapLines(ctx: CanvasRenderingContext2D, text: string, maxW: number, maxLines: number) {
+  const words = text.replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+  const lines: string[] = [];
+  let line = '';
+  for (const word of words) {
+    const next = line ? `${line} ${word}` : word;
+    if (line && ctx.measureText(next).width > maxW) {
+      lines.push(line);
+      line = word;
+      if (lines.length >= maxLines) return lines;
+    } else line = next;
+  }
+  if (line && lines.length < maxLines) lines.push(line);
+  return lines;
+}
+
 function resultBoard(ctx: CanvasRenderingContext2D, w: number, h: number, s: ScreenState) {
-  const found = resultOf(s.task?.title || '');
-  if (!s.selected && !found.path) return;
-  const barH = s.selected ? 78 : 46;
+  const blob = `${s.task?.title || ''}\n${s.task?.result || ''}`;
+  const found = resultOf(blob);
+  const reply = (s.task?.result || '').replace(/\s+/g, ' ').trim();
+  if (!s.selected && !found.path && !reply) return;
+  ctx.font = `500 13px ${FONT}`;
+  const lines = wrapLines(ctx, reply || found.summary || 'Yanıt bekleniyor.', w - 28, s.selected ? 6 : 3);
+  const barH = 36 + lines.length * 18;
   ctx.fillStyle = 'rgba(8, 12, 20, 0.92)';
   ctx.fillRect(0, h - barH, w, barH);
   ctx.fillStyle = '#38bdf8';
   ctx.fillRect(0, h - barH, w, 2);
   ctx.font = `700 13px ${FONT}`;
   ctx.fillStyle = '#e2e8f0';
-  ctx.fillText(found.path ? fitText(ctx, found.path, w - 28) : 'Sonuç: dosya yolu yok', 14, h - barH + 20);
-  ctx.font = `500 12px ${FONT}`;
-  ctx.fillStyle = found.diff ? '#86efac' : '#94a3b8';
-  const line = found.diff ? 'Değişiklik var. ' : '';
-  ctx.fillText(fitText(ctx, (line + (found.summary || 'Yanıt bekleniyor.')).slice(0, 180), w - 28), 14, h - barH + 40);
+  ctx.fillText(found.path ? fitText(ctx, found.path, w - 28) : 'Masa yazışması', 14, h - barH + 18);
+  ctx.font = `500 13px ${FONT}`;
+  ctx.fillStyle = found.diff ? '#86efac' : '#cbd5e1';
+  lines.forEach((line, i) => ctx.fillText(line, 14, h - barH + 40 + i * 18));
 }
 
 const BG = '#0f141f';
@@ -339,10 +358,33 @@ function errorScreen(ctx: CanvasRenderingContext2D, w: number, h: number, s: Scr
   lines.forEach((l, i) => ctx.fillText(l, 22, 162 + i * 24));
 }
 
+function waitScreen(ctx: CanvasRenderingContext2D, w: number, h: number, s: ScreenState) {
+  chrome(ctx, w, `${s.agent.name} seni bekliyor`, '#ef4444');
+  ctx.fillStyle = '#1a0c10';
+  ctx.fillRect(0, 36, w, h - 36);
+  const pulse = 0.55 + 0.45 * Math.sin(s.t * 6);
+  ctx.fillStyle = `rgba(239, 68, 68, ${0.18 + pulse * 0.2})`;
+  roundRect(ctx, 16, 52, w - 32, 64, 8);
+  ctx.fill();
+  ctx.fillStyle = '#fecaca';
+  ctx.font = `700 20px ${FONT}`;
+  ctx.fillText('SENİ BEKLİYOR', 32, 78);
+  ctx.fillStyle = '#fee2e2';
+  ctx.font = `500 15px ${FONT}`;
+  ctx.fillText(fitText(ctx, s.agent.notice || 'Onay veya cevap bekliyor.', w - 64), 32, 102);
+  const reply = (s.task?.result || '').replace(/\s+/g, ' ').trim();
+  if (reply) {
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = `500 14px ${FONT}`;
+    wrapLines(ctx, reply, w - 48, 8).forEach((line, i) => ctx.fillText(line, 24, 150 + i * 22));
+  }
+}
+
 export function drawScreen(ctx: CanvasRenderingContext2D, w: number, h: number, s: ScreenState) {
   ctx.clearRect(0, 0, w, h);
-  if (s.agent.status === 'error') errorScreen(ctx, w, h, s);
+  if (s.agent.status === 'waiting') waitScreen(ctx, w, h, s);
+  else if (s.agent.status === 'error') errorScreen(ctx, w, h, s);
   else if (s.agent.place !== 'desk' || s.agent.status === 'paused') locked(ctx, w, h, s);
   else (APPS[s.agent.id] ?? developer)(ctx, w, h, s);
-  resultBoard(ctx, w, h, s);
+  if (s.agent.status !== 'waiting') resultBoard(ctx, w, h, s);
 }

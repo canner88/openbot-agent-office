@@ -19,6 +19,14 @@ export function KeyboardShortcuts() {
         case 'l':
           setMode('life');
           break;
+        case 'n': {
+          const s = useOffice.getState();
+          const ids = Object.values(s.agents).filter((a) => a.status === 'waiting' && !a.vacant).map((a) => a.id);
+          if (!ids.length) break;
+          const at = ids.indexOf(s.selectedId || '');
+          s.select(ids[(at + 1) % ids.length]);
+          break;
+        }
         default:
           break;
       }

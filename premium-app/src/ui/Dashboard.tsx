@@ -28,6 +28,7 @@ import { SwarmPanel } from './SwarmPanel';
 import { BridgeHealthPanel } from './BridgeHealthPanel';
 import { TaskFlowPanel } from './TaskFlowPanel';
 import { TaskHistoryPanel } from './TaskHistoryPanel';
+import { IssueBoard } from './IssueBoard';
 
 const EXAMPLES = ['Modern bir e-ticaret sitesi kur.', 'Grafikli bir yönetim paneli yap', 'Bir kahve markası için açılış sayfası'];
 
@@ -65,7 +66,7 @@ function Stats() {
   const tasks = useOffice((s) => s.tasks);
   const project = useOffice(selectProject);
   const list = Object.values(tasks);
-  const active = AGENT_IDS.filter((id) => agents[id] && !agents[id].vacant && ['working', 'thinking', 'error'].includes(agents[id].status)).length;
+  const active = AGENT_IDS.filter((id) => agents[id] && !agents[id].vacant && ['working', 'thinking', 'error', 'waiting'].includes(agents[id].status)).length;
   const staffed = AGENT_IDS.filter((id) => agents[id] && !agents[id].vacant).length;
   const running = list.filter((t) => t.status === 'running').length;
   const completed = list.filter((t) => t.status === 'completed').length;
@@ -106,7 +107,7 @@ function AgentActivity() {
 
   const list = AGENT_IDS.filter((id) => agents[id] && !agents[id].vacant).filter((id) => {
     const a = agents[id];
-    if (filter === 'active') return ['working', 'thinking', 'paused'].includes(a.status);
+    if (filter === 'active') return ['working', 'thinking', 'paused', 'waiting'].includes(a.status);
     if (filter === 'error') return a.status === 'error';
     if (filter === 'idle') return a.status === 'idle' || a.status === 'completed';
     return true;
@@ -120,7 +121,7 @@ function AgentActivity() {
 
   const counts = {
     all: AGENT_IDS.filter((id) => agents[id] && !agents[id].vacant).length,
-    active: AGENT_IDS.filter((id) => agents[id] && !agents[id].vacant && ['working', 'thinking', 'paused'].includes(agents[id].status)).length,
+    active: AGENT_IDS.filter((id) => agents[id] && !agents[id].vacant && ['working', 'thinking', 'paused', 'waiting'].includes(agents[id].status)).length,
     error: AGENT_IDS.filter((id) => agents[id] && !agents[id].vacant && agents[id].status === 'error').length,
     idle: AGENT_IDS.filter((id) => agents[id] && !agents[id].vacant && ['idle', 'completed'].includes(agents[id].status)).length,
   };
@@ -156,6 +157,9 @@ function AgentActivity() {
         {list.map((id) => {
           const a = agents[id];
           const t = a.currentTaskId ? tasks[a.currentTaskId] : undefined;
+          const role = (PROFILES[id]?.role || a.role || '').replace(' Agent', '').trim();
+          const roleBit = role && role.toLowerCase() !== a.name.trim().toLowerCase() ? role : '';
+          const sameName = (s: string) => s.trim().toLowerCase() === a.name.trim().toLowerCase() || s.trim().toLowerCase() === a.name.replace(/\s+\d+$/, '').trim().toLowerCase();
           const last = a.lastActivity ? new Date(a.lastActivity).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : null;
           return (
             <button key={id} onClick={() => select(id)}
@@ -163,11 +167,11 @@ function AgentActivity() {
               <AgentBadge id={id} />
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="truncate text-[13px] font-semibold">{a.name} <span className="font-normal text-muted">· {(PROFILES[id]?.role || a.role || '').replace(' Agent', '')}</span></span>
+                  <span className="truncate text-[13px] font-semibold">{a.name}{roleBit && <span className="font-normal text-muted"> · {roleBit}</span>}</span>
                   <StatusPill status={a.status} />
                 </div>
                 <div className="mt-1 flex items-center gap-2">
-                  <span className={`truncate text-[11px] ${a.status === 'error' ? 'text-red-300' : 'text-muted'}`}>{t ? t.title : a.place === 'meeting' ? 'Toplantı odasında' : a.place === 'coffee' ? 'Kahve molası' : a.place === 'security' ? 'Siber güvenlikte' : '—'}</span>
+                  <span className={`truncate text-[11px] ${a.status === 'error' ? 'text-red-300' : 'text-muted'}`}>{t && !sameName(t.title) ? t.title : a.place === 'meeting' ? 'Toplantı odasında' : a.place === 'coffee' ? 'Kahve molası' : a.place === 'security' ? 'Siber güvenlikte' : '—'}</span>
                   {last && <span className="shrink-0 text-[10px] text-muted/70">{last}</span>}
                 </div>
                 {t && <div className="mt-1"><Progress value={t.progress} color={a.color} h={4} /></div>}
@@ -300,6 +304,7 @@ export function Dashboard() {
 
       {tab === 'gorev' && (
         <>
+          <IssueBoard />
           <Group title="Görev Yönetimi" defaultOpen>
             <div className="flex flex-col gap-3">
               <TaskTemplates />

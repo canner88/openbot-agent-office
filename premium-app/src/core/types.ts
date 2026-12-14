@@ -7,7 +7,7 @@ export function setAgentIds(ids: AgentId[]) {
   AGENT_IDS.splice(0, AGENT_IDS.length, ...ids);
 }
 
-export type AgentStatus = 'idle' | 'thinking' | 'working' | 'completed' | 'error' | 'paused';
+export type AgentStatus = 'idle' | 'thinking' | 'working' | 'completed' | 'error' | 'paused' | 'waiting';
 
 /** Named places in the office an agent can be sent to. */
 export type PlaceId = 'desk' | 'meeting' | 'whiteboard' | 'coffee' | 'visit' | 'security' | 'lounge';
@@ -47,6 +47,8 @@ export interface Agent extends AgentProfile {
   source?: 'claude' | 'codex';
   /** Last observed activity timestamp (ms). */
   lastActivity?: number;
+  /** Why this agent is waiting for the user. Empty when it is not. */
+  notice?: string;
 }
 
 export type TaskStatus = 'queued' | 'running' | 'completed' | 'error' | 'paused';

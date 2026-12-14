@@ -15,7 +15,7 @@ const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 export const PRESETS: Record<CameraPreset, { pos: THREE.Vector3; look: THREE.Vector3 }> = {
   overview: { pos: V(5, 46, 22), look: V(5, 0, -1) },
   workspace: { pos: V(10.5, 10, 19), look: V(10.5, 0.8, 6.0) },
-  meeting: { pos: V(-15, 11, 0.5), look: V(-15, 0.8, -10) },
+  meeting: { pos: V(-16.2, 7.4, -6.3), look: V(-15, 0.85, -10.6) },
   manager: { pos: V(-6.2, 11, 0.5), look: V(-6.2, 0.8, -10) },
   lounge: { pos: V(-3.8, 11, 19.5), look: V(-3.8, 0.8, 6.0) },
   kitchen: { pos: V(-15, 10, 11), look: V(-15, 0.8, 1.2) },

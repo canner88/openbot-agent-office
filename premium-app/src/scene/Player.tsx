@@ -7,7 +7,7 @@ import { useOffice } from '../store/useOffice';
 import { AGENT_IDS, type AgentId } from '../core/types';
 import { PROFILES } from '../core/agents';
 import type { Pose } from './Avatar';
-import { SyntyAvatar } from './SyntyAvatar';
+import { BODY, SyntyAvatar } from './SyntyAvatar';
 import { collide, segmentHitsBox } from '../world/nav';
 import { INTERACTABLES, WALLS, PLAYER_SPAWN } from '../world/layout';
 import { agentBodies, keys, look, nearby, player } from '../world/runtime';
@@ -167,22 +167,32 @@ export function Player() {
     group.current.position.set(player.x, player.y, player.z);
     group.current.rotation.y = style === 'first' ? player.yaw : player.facing;
 
-    // Camera
-    const head = new THREE.Vector3(player.x, 1.58 + player.y, player.z);
+    // Camera. The body is scaled, so the old 1.58 m head and 0.6 m wall clamp sat inside the back.
+    const head = new THREE.Vector3(player.x, 1.55 * BODY + player.y, player.z);
     const cp = Math.cos(player.pitch), sp2 = Math.sin(player.pitch);
     const dir = new THREE.Vector3(Math.sin(player.yaw) * cp, sp2, Math.cos(player.yaw) * cp);
     let desiredPos: THREE.Vector3, desiredLook: THREE.Vector3;
     if (style === 'first') {
-      desiredPos = head.clone().add(new THREE.Vector3(fwd.x * 0.12, 0.04, fwd.z * 0.12));
+      desiredPos = head.clone().add(new THREE.Vector3(fwd.x * 0.18, 0.06, fwd.z * 0.18));
       desiredLook = desiredPos.clone().add(dir);
     } else {
-      let dist = 4.2;
+      let dist = 4.8;
       const back = head.clone().addScaledVector(dir, -dist);
       const t = segmentHitsBox({ x: head.x, z: head.z }, { x: back.x, z: back.z }, camWalls);
-      if (t < 1) dist = Math.max(0.6, dist * t - 0.25);
-      desiredPos = head.clone().addScaledVector(dir, -dist).add(new THREE.Vector3(0, 0.35, 0));
-      desiredPos.y = Math.min(2.75, Math.max(0.35, desiredPos.y)); // stay under the ceiling
-      desiredLook = head.clone().addScaledVector(dir, 2).add(new THREE.Vector3(0, 0.1, 0));
+      if (t < 1) dist = dist * t - 0.35;
+      const MIN = 2.4;
+      let side = 0;
+      let lift = 0.45;
+      if (dist < MIN) {
+        side = MIN - Math.max(dist, 0.3);
+        dist = MIN;
+        lift = 0.9;
+      }
+      const right = new THREE.Vector3(dir.z, 0, -dir.x);
+      if (right.lengthSq() > 1e-6) right.normalize();
+      desiredPos = head.clone().addScaledVector(dir, -dist).addScaledVector(right, side).add(new THREE.Vector3(0, lift, 0));
+      desiredPos.y = Math.min(2.7, Math.max(0.7, desiredPos.y));
+      desiredLook = head.clone();
     }
     const rig = camera.userData.rig as { pos: THREE.Vector3; look: THREE.Vector3 } | undefined;
     if (rig) { rig.pos.copy(desiredPos); rig.look.copy(desiredLook); }
@@ -228,7 +238,7 @@ export function Player() {
     <group ref={group}>
       <SyntyAvatar model="SK_Chr_Business_Male_01" pose={pose} visible={style === 'third'} palette="01C" wear={['Nametag', 'Identity']} />
       {style === 'third' && (
-        <Html portal={labelPortal} position={[0, 2.3, 0]} center distanceFactor={7}>
+        <Html portal={labelPortal} position={[0, 2.55, 0]} center distanceFactor={4}>
           <div className="flex flex-col items-center gap-1 select-none">
             <div className="whitespace-nowrap rounded-full border border-sky-200/50 bg-sky-400/95 px-2.5 py-0.5 text-[11px] font-bold tracking-wide text-slate-950 shadow-md backdrop-blur-sm">
               SEN

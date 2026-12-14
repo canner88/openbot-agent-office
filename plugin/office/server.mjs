@@ -19,6 +19,7 @@ import { startDocker } from './watch-docker.mjs';
 import { startFiles } from './watch-files.mjs';
 import { computeTeam, signature } from './team.mjs';
 import { jevVia, resultSettled, directorSentence, statusIsForThisSend } from './swarm-note.mjs';
+import { listIssues, makeWorktree, openPullRequest } from './github-board.mjs';
 
 const project = process.env.AGENT_OFFICE_PROJECT || process.cwd();
 const config = loadConfig(project); // o'zgarganda joyida yangilanadi
@@ -788,6 +789,27 @@ function handler(req, res) {
     const pids = bridgePids();
     const bridge = { control, project, openbotDb: OPENBOT_DB, openbotDbExists: fs.existsSync(OPENBOT_DB), automation: !!openbotAutomation(), bridgeAlive: pids.length > 0, bridgePids: pids, serverPid: process.pid, port: listening?.port };
     res.writeHead(200, { ...CORS, 'content-type': 'application/json' }).end(JSON.stringify(bridge));
+    return;
+  }
+
+  if (req.method === 'GET' && req.url === '/github/issues') {
+    listIssues()
+      .then((body) => res.writeHead(200, { ...CORS, 'content-type': 'application/json' }).end(JSON.stringify(body)))
+      .catch(() => res.writeHead(502, { ...CORS, 'content-type': 'application/json' }).end(JSON.stringify({ repo: '', issues: [], error: 'Sorun listesi alınamadı.' })));
+    return;
+  }
+  if (req.method === 'POST' && (req.url === '/github/worktree' || req.url === '/github/pr')) {
+    const opening = req.url === '/github/pr';
+    void readBody(req).then(async (body) => {
+      const parsed = JSON.parse(body || '{}');
+      const number = Number(parsed.number);
+      if (opening && parsed.confirm !== true) {
+        res.writeHead(400, { ...CORS, 'content-type': 'application/json' }).end(JSON.stringify({ ok: false, error: 'İstek ancak onayla açılır.' }));
+        return;
+      }
+      const result = opening ? await openPullRequest(number, parsed.title) : await makeWorktree(number);
+      res.writeHead(result.ok ? 200 : 400, { ...CORS, 'content-type': 'application/json' }).end(JSON.stringify(result));
+    }).catch(() => res.writeHead(400, { ...CORS, 'content-type': 'application/json' }).end(JSON.stringify({ ok: false, error: 'İstek okunamadı.' })));
     return;
   }
 

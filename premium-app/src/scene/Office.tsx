@@ -18,6 +18,7 @@ import { SecurityLive } from './Security';
 import { BEACONS, TV_Z, VIDEO_WALL } from './socScreens';
 import { Prop, type Palette } from './assets';
 import { useCanvasTexture, roundRect, fitText, FONT, MONO } from './canvasTexture';
+import { IssueWall } from './IssueWall';
 import { agentBodies, player, shotCamera, walkers } from '../world/runtime';
 
 const pointer = (on: boolean) => () => { document.body.style.cursor = on ? 'pointer' : ''; };
@@ -515,9 +516,9 @@ function MeetingRoom() {
   return (
     <group>
       <group onClick={click(() => openModal('meeting'))} onPointerOver={pointer(true)} onPointerOut={pointer(false)}>
-        <Prop name="Table_Conference_01" position={[t.x, 0, t.z]} />
+        <Prop name="Table_Conference_01" position={[t.x, 0, t.z]} scale={[1.12, 1, 1.16]} />
       </group>
-      {[...MEETING_SEATS, ...GUEST_SEATS].map((s, i) => <Prop key={i} name="Chair_06" position={[s.x, 0, s.z]} rot={s.rot} />)}
+      {[...MEETING_SEATS, ...GUEST_SEATS].map((s, i) => <Prop key={i} name="Chair_06" position={[s.x, 0, s.z]} rot={s.rot} scale={1.22} />)}
       <Prop name="Phone_Conference_01" position={[t.x, 0.76, t.z]} />
       <Prop name="Laptop_01" position={[t.x - 1.2, 0.76, t.z - 0.5]} />
       <Prop name="Laptop_02" position={[t.x + 0.15, 0.76, t.z + 0.55]} rot={Math.PI} />
@@ -642,7 +643,7 @@ function SocConsole({ x, z, i }: { x: number; z: number; i: number }) {
   const front = i < 3, free = i === 4;
   return (
     <group position={[x, 0, z]}>
-      <Prop name="Desk_04" scale={[0.93, 1, 1]} palette="04" />
+      <Prop name="Desk_04" scale={[1.08, 1, 1.12]} palette="04" />
       {front
         ? <Prop name="Computer_Monitor_Triple_01" position={[0, 0.75, -0.27]} screen="Live_Soc" />
         : <Prop name="Computer_Monitor_Double_01" position={[0.1, 0.75, -0.22]} screen="Live_Soc" />}
@@ -652,7 +653,7 @@ function SocConsole({ x, z, i }: { x: number; z: number; i: number }) {
       {!free && <Prop name={i % 2 ? 'Headset_02' : 'Headset_01'} position={[0.78, 0.75, -0.05]} rot={-0.4} />}
       <Prop name={i % 2 ? 'Computer_Tower_Modern_01' : 'Computer_Tower_02'} position={[0.72, 0, -0.12]} />
       {SOC_CLUTTER[i].map(([name, cx, cz, r], k) => <Prop key={k} name={name} position={[cx, 0.75, cz]} rot={r} />)}
-      <Prop name={front ? 'Chair_10' : 'Chair_05'} position={free ? [0.25, 0, 0.95] : [0, 0, 0.82]} rot={free ? Math.PI - 0.35 : Math.PI} />
+      <Prop name={front ? 'Chair_10' : 'Chair_08'} position={free ? [0.25, 0, 0.95] : [0, 0, 0.78]} rot={free ? Math.PI - 0.35 : Math.PI} scale={1.22} />
     </group>
   );
 }
@@ -757,6 +758,7 @@ function Reception() {
       <Prop name="Rug_03" position={[-15.0, 0.005, 12.8]} rot={Math.PI / 2} palette="04" scale={[1.3, 1, 1.6]} />
       <Prop name="WaterCooler_01" position={[-19.5, 0, 8.05]} rot={Math.PI / 2} />
       <Prop name="Sign_Exit_01" position={[-15, 2.75, 14.8]} rot={Math.PI} />
+      <IssueWall />
       <Prop name="Rug_03" position={[-15, 0.006, 14.0]} rot={Math.PI / 2} palette="02" />
       <Prop name="Certificate_01" position={[-19.82, 1.8, 8.6]} rot={Math.PI / 2} />
     </group>

@@ -33,7 +33,11 @@ SELECT a.agent_id AS id, a.agent_json AS json,
      WHERE th.agent_id = a.agent_id
      ORDER BY m.created_at DESC LIMIT 1) AS item,
   (SELECT COUNT(*) FROM agent_waits w
-     WHERE w.agent_id = a.agent_id AND w.woken_at IS NULL) AS waits
+     WHERE w.agent_id = a.agent_id AND w.woken_at IS NULL) AS waits,
+  (SELECT COALESCE(NULLIF(w.note, ''), NULLIF(w.request_text, ''), 'Onay veya cevap bekliyor')
+     FROM agent_waits w
+     WHERE w.agent_id = a.agent_id AND w.woken_at IS NULL
+     ORDER BY w.created_at DESC LIMIT 1) AS ask
 FROM projection_agents a
 `;
 
@@ -63,6 +67,7 @@ function kindOf(name, title) {
 function readAgents() {
   const allAgents = [];
   const used = new Map();
+  const usedNames = new Map();
   for (let di = 0; di < DBS.length; di++) {
     const dbPath = DBS[di];
     if (!fs.existsSync(dbPath)) continue;
@@ -72,7 +77,11 @@ function readAgents() {
       for (const row of rows) {
         let profile = {};
         try { profile = JSON.parse(row.json || '{}'); } catch { /* bad row */ }
-        const name = clip(profile.name || 'agent', 40);
+        const rawName = clip(profile.name || 'agent', 40);
+        const nameKey = rawName.trim().toLowerCase();
+        const nameN = (usedNames.get(nameKey) || 0) + 1;
+        usedNames.set(nameKey, nameN);
+        const name = nameN === 1 ? rawName : `${rawName} ${nameN}`;
         const dbSuffix = DBS.length > 1 ? `-${di}` : '';
         let id = slug(name, row.id) + dbSuffix;
         if (used.has(id)) id = `${id}-${String(row.id).slice(-4)}`;
@@ -91,7 +100,8 @@ function readAgents() {
           role: clip(profile.title || '', 80),
           status,
           task: clip(row.title || '', 100),
-          reply: failed ? '' : clip(row.reply || '', 180),
+          reply: failed ? '' : clip(row.reply || '', 700),
+          ask: waiting ? clip(row.ask || 'Onay veya cevap bekliyor', 160) : '',
           error,
           item: String(row.item || 'edit'),
           _dbIndex: di,
@@ -251,11 +261,11 @@ async function tick() {
   }
   const people = agents.map((a) => ({
     id: a.id, name: a.name, status: a.status, task: a.task || '',
-    reply: a.reply || '', error: a.error || '', openbotId: a.openbotId,
+    reply: a.reply || '', ask: a.ask || '', error: a.error || '', openbotId: a.openbotId,
     metrics: a.metrics || { turns: 0, errors: 0, retries: 0, totalActiveMs: 0 },
     dbIndex: a._dbIndex ?? 0,
   }));
-  const presenceSig = people.map((p) => `${p.id}|${p.status}|${p.task}|${p.reply}|${p.error}`).join('\n');
+  const presenceSig = people.map((p) => `${p.id}|${p.status}|${p.task}|${p.ask}|${p.reply}|${p.error}`).join('\n');
   if (presenceSig !== lastPresence) {
     lastPresence = presenceSig;
     events.push({ hook: 'Presence', people });

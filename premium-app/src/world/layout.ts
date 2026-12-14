@@ -345,7 +345,7 @@ export const FLOOR_DECOR: [string, number, number, number, number, number][] = [
   ['Plant_05', 29.45, -5.55, -0.6, 0.8, 0.8],
 ];
 
-export const PLAYER_SPAWN: Spot = { x: -13.75, z: 13.6, rot: Math.PI };
+export const PLAYER_SPAWN: Spot = { x: -13.75, z: 11.6, rot: Math.PI };
 
 /** Cubicle partitions as thin boxes. */
 function cubicleWalls(): Box[] {

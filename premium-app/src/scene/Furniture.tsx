@@ -72,11 +72,11 @@ export function Cubicle({ x, z, seed = 1 }: { x: number; z: number; seed?: numbe
       <Prop name="CubicalWall_01_Half" position={[1, 0, 0.5]} rot={Math.PI / 2} />
       {[[-1, -0.5], [1, -0.5], [-1, 0.5], [1, 0.5]].map(([px, pz], i) => <Prop key={i} name="CubicalWall_Pillar_01" position={[px, 0, pz]} />)}
       {/* cork board and sticky notes on the inside of the back wall */}
-      <Prop name="CorkBoard_03" position={[-0.45, 0.62, -0.46]} scale={0.38} />
+      <Prop name="CorkBoard_03" position={[-0.45, 0.72, -0.46]} scale={0.62} />
       {notes.map((n, i) => (
         <Prop key={i} name={n.name} position={[n.x, n.y, -0.462]} rotation={[0, 0, n.r]} />
       ))}
-      <Prop name={rnd(seed * 3) > 0.5 ? 'Photo_01' : 'Photo_03'} position={[-0.75, DESK_TOP, -0.15]} rot={0.3} scale={0.7} />
+      <Prop name={rnd(seed * 3) > 0.5 ? 'Photo_01' : 'Photo_03'} position={[-0.75, DESK_TOP, -0.15]} rot={0.3} />
     </group>
   );
 }
@@ -91,10 +91,10 @@ export function Workstation({ id, x, z, rot = 0 }: { id: AgentId; x: number; z: 
   return (
     <group position={[x, 0, z]} rotation-y={rot}>
       {!isManager && <Cubicle x={0} z={0} seed={id.length * 3 + x} />}
-      <Prop name={isManager ? 'Desk_03' : 'Desk_04'} scale={isManager ? 1 : [0.93, 1, 1]} />
+      <Prop name={isManager ? 'Desk_03' : 'Desk_04'} scale={isManager ? [1.14, 1, 1.16] : [1.08, 1, 1.12]} />
       {/* The person sits on the +z side and faces -z; the monitor's screen faces +z, toward them and the camera. */}
-      <group position={[0.15, DESK_TOP, -0.2]} onClick={click} onPointerOver={() => { hover(true)(); setHot(true); }} onPointerOut={() => { hover(false)(); setHot(false); }}>
-        <Prop name="Computer_Monitor_02" />
+      <group position={[0.15, DESK_TOP, -0.2]} scale={1.22} onClick={click} onPointerOver={() => { hover(true)(); setHot(true); }} onPointerOut={() => { hover(false)(); setHot(false); }}>
+        <Prop name="Computer_Monitor_04" />
         <group position={[0, 0.30, 0.095]}>
           <MonitorScreen id={id} w={0.58} h={0.33} />
           {(hot || isError) && (
@@ -105,13 +105,13 @@ export function Workstation({ id, x, z, rot = 0 }: { id: AgentId; x: number; z: 
           )}
         </group>
       </group>
-      <Prop name="Computer_Keyboard_01" position={[0.15, DESK_TOP, 0.18]} />
-      <Prop name="Computer_Mousepad_01" position={[0.62, DESK_TOP, 0.18]} />
-      <Prop name="Computer_Mouse_01" position={[0.62, DESK_TOP + 0.01, 0.18]} />
-      <Prop name="Desklamp_01" position={[-0.78, DESK_TOP, -0.28]} rot={0.4} />
-      <Prop name="Computer_Tower_Modern_01" position={[0.72, 0, -0.12]} />
+      <Prop name="Computer_Keyboard_01" position={[0.15, DESK_TOP, 0.18]} scale={1.15} />
+      <Prop name="Computer_Mousepad_01" position={[0.62, DESK_TOP, 0.18]} scale={1.15} />
+      <Prop name="Computer_Mouse_01" position={[0.62, DESK_TOP + 0.01, 0.18]} scale={1.15} />
+      <Prop name="Desklamp_01" position={[-0.78, DESK_TOP, -0.28]} rot={0.4} scale={1.2} />
+      <Prop name="Computer_Tower_Modern_01" position={[0.72, 0, -0.12]} scale={1.2} />
       {(EXTRAS[id] ?? []).map(([name, ex, ez, r], i) => <Prop key={i} name={name} position={[ex, DESK_TOP, ez]} rot={r ?? 0} />)}
-      <Prop name={isManager ? 'Chair_10' : 'Chair_05'} position={[0, 0, 0.82]} rot={Math.PI} />
+      <Prop name={isManager ? 'Chair_10' : 'Chair_08'} position={[0, 0, 0.78]} rot={Math.PI} scale={1.22} />
       {/* name plate in the owner's color */}
       <mesh position={[0.45, DESK_TOP + 0.04, 0.4]} rotation={[-0.6, 0, 0]}>
         <boxGeometry args={[0.3, 0.07, 0.01]} />
@@ -149,7 +149,7 @@ export function StaffDesk({ x, z, seed, empty }: { x: number; z: number; seed: n
   return (
     <group position={[x, 0, z]}>
       <Cubicle x={0} z={0} seed={seed} />
-      <Prop name="Desk_04" scale={[0.93, 1, 1]} />
+      <Prop name="Desk_04" scale={[1.08, 1, 1.12]} />
       <Prop name={monitors[seed % monitors.length]} position={[0.1, DESK_TOP, -0.22]} screen={screens[seed % screens.length]} />
       <group position={[0.1, DESK_TOP + 0.30, -0.22 + 0.095]}>
         <MonitorScreen id={(['developer', 'designer', 'research', 'qa', 'manager'] as const)[seed % 5]} w={0.56} h={0.32} />
@@ -168,15 +168,15 @@ export function StaffDesk({ x, z, seed, empty }: { x: number; z: number; seed: n
       {seed % 3 !== 1 && <Prop name="NotePad_01" position={[-0.5, DESK_TOP, 0.3]} rot={seed * 0.7} />}
       {seed % 3 === 0 && <Prop name="Pen_01" position={[-0.38, DESK_TOP + 0.01, 0.3]} rot={seed} />}
       {seed % 4 === 1 && <Prop name={['Snack_02', 'Snack_04', 'Snack_06', 'Donut_Pink_01'][Math.floor(seed / 4) % 4]} position={[0.42, DESK_TOP, 0.32]} rot={seed} />}
-      <Prop name={seed % 2 ? 'Bin_01' : 'Bin_Rubbish_01'} position={[-0.75, 0, 0.25]} scale={0.7} />
+      <Prop name={seed % 2 ? 'Bin_01' : 'Bin_Rubbish_01'} position={[-0.75, 0, 0.25]} scale={1.15} />
       {empty ? (
         <>
-          <Prop name="Chair_05" position={[-0.3, 0, 1.0]} rot={Math.PI - 0.5} />
+          <Prop name="Chair_08" position={[-0.3, 0, 1.0]} rot={Math.PI - 0.5} scale={1.22} />
           <Prop name="Briefcase_01" position={[0.6, 0, 0.75]} rot={0.3} />
           <Prop name="CardboardBox_02" position={[-0.6, 0, 1.3]} rot={0.5} />
         </>
       ) : (
-        <Prop name="Chair_05" position={[0, 0, 0.82]} rot={Math.PI} />
+        <Prop name="Chair_08" position={[0, 0, 0.78]} rot={Math.PI} scale={1.22} />
       )}
     </group>
   );

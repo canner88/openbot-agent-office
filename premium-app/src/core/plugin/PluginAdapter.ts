@@ -17,8 +17,8 @@ interface HookEvent {
   tool_use_id?: string;
   error?: string;
   team?: TeamRole[];
-  presence?: { id: string; name?: string; status?: string; task?: string; reply?: string; error?: string; openbotId?: string; metrics?: { turns: number; errors: number; retries: number; totalActiveMs: number }; dbIndex?: number }[];
-  people?: { id: string; name?: string; status?: string; task?: string; openbotId?: string }[];
+  presence?: { id: string; name?: string; status?: string; task?: string; reply?: string; ask?: string; error?: string; openbotId?: string; metrics?: { turns: number; errors: number; retries: number; totalActiveMs: number }; dbIndex?: number }[];
+  people?: { id: string; name?: string; status?: string; task?: string; reply?: string; ask?: string; error?: string; openbotId?: string }[];
   project?: string;
   text?: string;
   severity?: string;
@@ -215,27 +215,31 @@ export class PluginAdapter implements AgentDataAdapter {
     for (const p of list) {
       const id = seatFor(p.id);
       if (!PROFILES[id]) continue;
-      const working = p.status === 'work' || p.status === 'wait';
+      const waiting = p.status === 'wait';
+      const working = p.status === 'work';
       const failed = p.status === 'error';
       const reply = failed ? '' : (p.reply || '');
       const error = failed ? (p.error || 'Son tur hata ile bitti.') : '';
-      const title = failed ? error : working ? (p.task || '') : (reply || p.task || '');
+      const ask = waiting ? (p.ask || 'Onay veya cevap bekliyor.') : '';
+      const title = failed ? error : (p.task || (waiting ? ask : ''));
       const taskId = `live-${id}`;
-      if (title) {
+      if (title || reply) {
         this.ctx.emit({
           type: 'task.upsert',
           task: {
-            id: taskId, projectId: null, title, assignee: id, collaborators: [],
-            status: failed ? 'error' : working ? 'running' : 'completed',
-            progress: working ? 40 : 100, dependsOn: [], effort: 0, createdAt: now(), source: 'user',
+            id: taskId, projectId: null, title: title || 'Yanıt', assignee: id, collaborators: [],
+            status: failed ? 'error' : working || waiting ? 'running' : 'completed',
+            progress: working || waiting ? 40 : 100, dependsOn: [], effort: 0, createdAt: now(), source: 'user',
+            result: reply,
           },
         });
       }
       const patch: Partial<Agent> = {
-        status: failed ? 'error' : working ? 'working' : 'idle',
+        status: failed ? 'error' : waiting ? 'waiting' : working ? 'working' : 'idle',
+        notice: ask,
         place: placeFor(failed ? 'error' : String(p.status || ''), `${p.task || ''} ${failed ? '' : reply}`),
         seat: Math.abs([...id].reduce((n, c) => n + c.charCodeAt(0), 0)),
-        currentTaskId: title ? taskId : null,
+        currentTaskId: title || reply ? taskId : null,
         vacant: false,
         arrived: true,
         metrics: p.metrics,
@@ -246,7 +250,7 @@ export class PluginAdapter implements AgentDataAdapter {
         if (id === 'manager') {
           patch.place = 'desk';
           patch.status = 'working';
-        } else if (!failed) {
+        } else if (!failed && !waiting) {
           const seat = this.meeting.seats.get(id);
           if (seat !== undefined) {
             patch.place = 'meeting';

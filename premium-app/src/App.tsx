@@ -17,6 +17,7 @@ import { AudioAlerts } from './ui/AudioAlerts';
 import { KeyboardShortcuts } from './ui/KeyboardShortcuts';
 import { ThemeToggle } from './ui/ThemeToggle';
 import { OfficeStatsWidget } from './ui/OfficeStatsWidget';
+import { WaitBanner } from './ui/WaitBanner';
 
 export default function App() {
   const mode = useOffice((s) => s.mode);
@@ -77,6 +78,7 @@ export default function App() {
 
       <div className={`pointer-events-none absolute inset-0 z-10 flex flex-col ${shot && RENDER?.ui !== 'full' ? 'invisible' : ''}`}>
         <TopBar />
+        <WaitBanner />
         <div className="pointer-events-auto fixed right-4 top-4 z-50 flex items-center gap-1.5 rounded-xl border border-line bg-panel/80 p-1.5 backdrop-blur">
           <ThemeToggle />
           <ScreenshotCapture />

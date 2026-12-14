@@ -191,6 +191,7 @@ export const useOffice = create<OfficeState>((set, get) => {
           if (ev.patch.status !== prevStatus) {
             if (ev.patch.status === 'completed') { playTone('done'); if (get().voiceOn) speakNotification(`${get().agents[ev.id]?.name ?? ev.id} görevi tamamladı`); }
             else if (ev.patch.status === 'error') { playTone('error'); if (get().voiceOn) speakNotification(`${get().agents[ev.id]?.name ?? ev.id} hata aldı`); }
+            else if (ev.patch.status === 'waiting') { playTone('msg'); if (get().voiceOn) speakNotification(`${get().agents[ev.id]?.name ?? ev.id} seni bekliyor`); }
           }
         } else if (ev.type === 'message' && ev.message.from !== 'user' && ev.message.from !== 'system') {
           playTone('msg');
@@ -203,6 +204,8 @@ export const useOffice = create<OfficeState>((set, get) => {
           const agentName = get().agents[ev.id]?.name ?? ev.id;
           if (ev.patch.status === 'error' && Notification.permission === 'granted') {
             new Notification('Ajan Hatası', { body: `${agentName} görevinde hata oluştu.`, icon: '/premium/favicon.ico' });
+          } else if (ev.patch.status === 'waiting' && Notification.permission === 'granted') {
+            new Notification('Seni bekliyor', { body: `${agentName} onay veya cevap istiyor.`, icon: '/premium/favicon.ico' });
           } else if (ev.patch.status === 'completed' && Notification.permission === 'granted') {
             new Notification('Görev Tamamlandı', { body: `${agentName} görevini tamamladı.`, icon: '/premium/favicon.ico' });
           }

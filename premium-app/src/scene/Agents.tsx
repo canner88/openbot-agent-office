@@ -160,9 +160,9 @@ function AgentFigure({ id }: { id: AgentId }) {
     // subtle status pulse on selection/error ring
     if (ringMesh.current) {
       const mat = ringMesh.current.material as THREE.MeshBasicMaterial;
-      const speed = agent.status === 'working' ? 5 : agent.status === 'thinking' ? 3 : agent.status === 'error' ? 6 : 1.8;
+      const speed = agent.status === 'waiting' ? 8 : agent.status === 'working' ? 5 : agent.status === 'thinking' ? 3 : agent.status === 'error' ? 6 : 1.8;
       const pulse = 0.65 + Math.sin(state.clock.elapsedTime * speed) * 0.2;
-      const show = selected || isErrorState(agent.status) || dragging || agent.status === 'working' || agent.status === 'thinking';
+      const show = selected || isErrorState(agent.status) || agent.status === 'waiting' || dragging || agent.status === 'working' || agent.status === 'thinking';
       mat.opacity = show ? (dragging ? 0.95 : pulse * (selected ? 1 : 0.85)) : 0;
       const s = dragging ? 1.1 : 1 + (agent.status === 'thinking' ? Math.sin(state.clock.elapsedTime * 2.2) * 0.04 : agent.status === 'working' ? Math.sin(state.clock.elapsedTime * 4) * 0.02 : 0);
       ringMesh.current.scale.set(s, s, s);
@@ -170,7 +170,8 @@ function AgentFigure({ id }: { id: AgentId }) {
   });
 
   const isError = isErrorState(agent.status);
-  const ring = useMemo(() => new THREE.MeshBasicMaterial({ color: isError ? '#ef4444' : agent.color, transparent: true, opacity: 0.85, toneMapped: false }), [agent.color, isError]);
+  const waiting = agent.status === 'waiting';
+  const ring = useMemo(() => new THREE.MeshBasicMaterial({ color: isError || waiting ? '#ef4444' : agent.color, transparent: true, opacity: 0.85, toneMapped: false }), [agent.color, isError, waiting]);
   const click = (e: ThreeEvent<MouseEvent>) => { e.stopPropagation(); if (!dragging) select(id); };
 
   const onPointerDown = (e: ThreeEvent<PointerEvent>) => {
@@ -225,17 +226,17 @@ function AgentFigure({ id }: { id: AgentId }) {
     <group ref={group} onClick={click} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerOver={() => (document.body.style.cursor = dragging ? 'grabbing' : 'grab')} onPointerOut={() => (document.body.style.cursor = '')}>
       <SyntyAvatar model={MODELS[id]} pose={pose} wear={wear} palette={palette} debugId={DEBUG_AO ? id : undefined} />
       {/* invisible, larger hit box */}
-      <mesh position={[0, 0.9, 0]} visible={false}>
-        <boxGeometry args={[0.7, 1.8, 0.7]} />
+      <mesh position={[0, 1.05, 0]} visible={false}>
+        <boxGeometry args={[0.8, 2.1, 0.8]} />
       </mesh>
-      <mesh ref={ringMesh} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, 0]} material={ring} visible={selected || isError || dragging || agent.status === 'thinking' || agent.status === 'working'}>
+      <mesh ref={ringMesh} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, 0]} material={ring} visible={selected || isError || waiting || dragging || agent.status === 'thinking' || agent.status === 'working'}>
         <ringGeometry args={[0.5, 0.64, 48]} />
       </mesh>
       {/* soft status glow at feet */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.015, 0]}>
         <circleGeometry args={[0.48, 32]} />
         <meshBasicMaterial
-          color={agent.status === 'working' ? agent.color : agent.status === 'error' ? '#ef4444' : agent.status === 'thinking' ? '#38bdf8' : '#000000'}
+          color={agent.status === 'working' ? agent.color : agent.status === 'error' || agent.status === 'waiting' ? '#ef4444' : agent.status === 'thinking' ? '#38bdf8' : '#000000'}
           transparent
           opacity={
             agent.status === 'working'
@@ -244,12 +245,20 @@ function AgentFigure({ id }: { id: AgentId }) {
                 ? 0.1
                 : agent.status === 'error'
                   ? 0.14
-                  : 0
+                  : agent.status === 'waiting'
+                    ? 0.28
+                    : 0
           }
           toneMapped={false}
         />
       </mesh>
-      <Html portal={labelPortal} position={[0, 2.25, 0]} center distanceFactor={9} zIndexRange={[20, 0]} style={LABEL_STYLE}>
+      {waiting && (
+        <mesh position={[0, 2.4, 0]}>
+          <sphereGeometry args={[0.09, 16, 12]} />
+          <meshBasicMaterial color="#ef4444" toneMapped={false} />
+        </mesh>
+      )}
+      <Html portal={labelPortal} position={[0, 2.85, 0]} center distanceFactor={8} zIndexRange={[20, 0]} style={LABEL_STYLE}>
         <div className="flex flex-col items-center gap-1 select-none">
           {agent.speaking && lastLine && (
             <div className="max-w-[260px] rounded-xl bg-white/95 px-3 py-1.5 text-[13px] leading-snug text-slate-900 shadow-lg" style={{ width: 'max-content' }}>
@@ -269,7 +278,7 @@ function AgentFigure({ id }: { id: AgentId }) {
             )}
             <span className="font-normal text-slate-300/90">· {STATUS_LABEL[agent.status]}</span>
           </div>
-          {taskTitle && (
+          {taskTitle && taskTitle.trim().toLowerCase() !== agent.name.trim().toLowerCase() && (agent.status === 'working' || agent.status === 'waiting' || agent.status === 'error' || agent.status === 'thinking') && (
             <div
               className="max-w-[220px] truncate rounded-md px-2 py-0.5 text-[11px] font-medium shadow"
               style={{ background: isError ? 'rgba(153, 27, 27, 0.92)' : 'rgba(15, 23, 42, 0.75)', color: isError ? '#fecaca' : '#e2e8f0', backdropFilter: 'blur(6px)' }}

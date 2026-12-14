@@ -52,8 +52,10 @@ export const NAMES = {
 } as const;
 export type Key = keyof typeof NAMES;
 
+/** Characters read thin next to the room. This grows the whole body, clothes included. */
+export const BODY = 1.22;
 /** Approx seat surface height for Synty office chairs (Chair_05/06/08/10). Tuned so hips land on seat. */
-const SEAT_H = 0.46;
+const SEAT_H = 0.5;
 
 export interface Rig {
   wrapper: THREE.Group;
@@ -131,6 +133,7 @@ export function buildRig(scene: THREE.Object3D, palette: Palette, props: THREE.O
     P[k] = bones[k].parent!.getWorldQuaternion(new THREE.Quaternion());
     Pinv[k] = P[k].clone().invert();
   }
+  wrapper.scale.setScalar(BODY);
   return { wrapper, bones, rest, P, Pinv, pelvisY: bones.pelvis.getWorldPosition(new THREE.Vector3()).y };
 }
 
@@ -215,7 +218,7 @@ export function SyntyAvatar({ model, pose, visible = true, palette = '01', wear 
     const breathe = Math.sin(ph * 0.35) * 0.015;
 
     // Hips down onto the chair; a small bob when walking.
-    rig.wrapper.position.y = (SEAT_H + 0.1 - rig.pelvisY) * b.sit + Math.abs(Math.cos(ph)) * 0.04 * b.walk;
+    rig.wrapper.position.y = (SEAT_H - rig.pelvisY * BODY) * b.sit + Math.abs(Math.cos(ph)) * 0.04 * b.walk;
 
     // Legs: thighs forward (−x), knees bend (+x).
     const sitThigh = -1.5 * b.sit, sitKnee = 1.5 * b.sit;

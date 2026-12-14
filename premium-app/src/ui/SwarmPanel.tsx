@@ -34,6 +34,15 @@ export function SwarmPanel() {
   const [held, setHeld] = useState(false);
   const watchSummary = useRef(false);
 
+  useEffect(() => {
+    const onGoal = (e: Event) => {
+      const text = (e as CustomEvent<string>).detail;
+      if (typeof text === 'string' && text.trim()) setGoal(text);
+    };
+    window.addEventListener('office-swarm-goal', onGoal);
+    return () => window.removeEventListener('office-swarm-goal', onGoal);
+  }, []);
+
   const candidates = useMemo(() => AGENT_IDS.filter((id) => agents[id] && !agents[id].vacant && id !== 'manager'), [agents]);
 
   const toggle = (id: string) => { setAutoPick(false); setSelected((s) => s.includes(id) ? s.filter((x) => x !== id) : [...s, id]); };

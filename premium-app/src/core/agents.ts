@@ -56,6 +56,7 @@ export const STATUS_LABEL: Record<Agent['status'], string> = {
   completed: 'Bitti',
   error: 'Hata',
   paused: 'Durdu',
+  waiting: 'Seni bekliyor',
 };
 
 export const STATUS_COLOR: Record<Agent['status'], string> = {
@@ -65,4 +66,5 @@ export const STATUS_COLOR: Record<Agent['status'], string> = {
   completed: '#38bdf8',
   error: '#ef4444',
   paused: '#a78bfa',
+  waiting: '#ef4444',
 };

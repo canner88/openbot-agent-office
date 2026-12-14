@@ -101,6 +101,14 @@ export function applyTeam(team: TeamRole[]): AgentId[] {
   roleSeat.set('manager', 'manager');
   roleSeat.set('director', 'manager');
   const ids = ['manager'];
+  const usedNames = new Map<string, number>();
+  const uniqueName = (base: string) => {
+    const key = base.trim().toLowerCase();
+    const n = (usedNames.get(key) || 0) + 1;
+    usedNames.set(key, n);
+    return n === 1 ? base : `${base} ${n}`;
+  };
+  if (boss?.name) usedNames.set(boss.name.trim().toLowerCase(), 1);
   const PALETTES: Palette[] = ['01','02','03','04','01B','02B','03B','04B','01C','02C','03C','04C'];
   const WEARS: Wearable[][] = [
     ['Nametag'],
@@ -117,8 +125,8 @@ export function applyTeam(team: TeamRole[]): AgentId[] {
     const roleText = (r.role || '').toLowerCase();
     PROFILES[id] = {
       id,
-      name: r.name || prettyRole(id),
-      role: r.role || r.name || prettyRole(id),
+      name: uniqueName(r.name || prettyRole(id)),
+      role: r.role && r.role.trim().toLowerCase() !== (r.name || '').trim().toLowerCase() ? r.role : prettyRole(id),
       color: KIND_COLOR[r.kind || ''] ?? COLORS[i % COLORS.length],
       bio: r.role || '',
     };
